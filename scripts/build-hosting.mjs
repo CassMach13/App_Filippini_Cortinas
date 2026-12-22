@@ -17,6 +17,7 @@ const filesToPublish = [
     'date-domain.js',
     'contact-domain.js',
     'followup-domain.js',
+    'quote-entry-domain.js',
     'firebase-config.js',
     'WhatsApp Image 2025-09-17 at 16.56.26.jpeg'
 ];

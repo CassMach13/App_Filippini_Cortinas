@@ -37,6 +37,11 @@ import { converterInstanteParaDataCivil, ehDataCivilValida, obterDataCivilAtual 
 import { listarFollowUps } from './followup-domain.js';
 import { gerarRelatorioVendas } from './sales-report-domain.js';
 import {
+    buscarProdutosParaItem,
+    ordenarIdsPorMaisRecente,
+    produtoCorrespondeABusca
+} from './quote-entry-domain.js';
+import {
     ErroMovimento,
     FORMAS_PAGAMENTO,
     SITUACOES_FINANCEIRAS,
@@ -137,6 +142,14 @@ let contasAReceberComFalha = false;
 // antes de a carga anterior terminar. Só a carga mais recente escreve dados, erro, tabela e loading;
 // uma carga antiga que termine depois — com sucesso ou falha — é descartada.
 let geracaoCargaContasAReceber = 0;
+// Produtos que o usuário abriu ou fechou na lista de itens, por orçamento. Sem este registro, cada
+// gravação redesenha a tabela e fecha a lista em que ele está trabalhando.
+const estadoExpansaoItens = new Map();
+// Gravação disparada pela janela de adicionar item: evita lançar duas vezes a mesma peça e impede que
+// uma resposta atrasada mexa numa janela que já foi fechada ou reaberta.
+let gravacaoDeItemEmAndamento = null;
+let itensLancadosNaJanela = 0;
+let criacaoDeProdutoEmAndamento = false;
 // Campo de celular -> link de WhatsApp e texto de ajuda correspondentes.
 const CONTATOS_WHATSAPP = {
     celularCliente: { link: 'whatsappCliente', ajuda: 'ajudaCelularCliente' },
@@ -633,7 +646,7 @@ function escutarOrcamentos() {
         });
         orcamentosPersistidos = novosPersistidos;
 
-        const idsOrdenados = Object.keys(orcamentosSalvos).sort();
+        const idsOrdenados = ordenarIdsPorMaisRecente(Object.keys(orcamentosSalvos));
         orcamentoAtualId = orcamentosSalvos[orcamentoIdAnterior] ? orcamentoIdAnterior : idsOrdenados[0] || null;
         
         atualizarSeletoresOrcamento();
@@ -873,6 +886,11 @@ window.addEventListener('beforeunload', (event) => {
             if (botaoAbrir) abrirOrcamentoDoFollowUp(botaoAbrir.dataset.orcamentoId);
         });
         document.getElementById('btn-criar-produto-acabado').addEventListener('click', criarProdutoAcabado);
+        ['nomeProdutoAcabado', 'ambienteProdutoAcabado'].forEach(id => {
+            document.getElementById(id).addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') criarProdutoAcabado();
+            });
+        });
         // Botões movidos para dentro da tabela de orçamento
         document.getElementById('btn-adicionar-item-avulso').addEventListener('click', () => abrirModalAdicionarItem(null));
         document.getElementById('btn-limpar-itens-do-orcamento').addEventListener('click', limparOrcamento);
@@ -895,7 +913,9 @@ window.addEventListener('beforeunload', (event) => {
         });
         document.getElementById('seletorOrcamento').addEventListener('change', (event) => alternarOrcamento(event.target.value));
         // Listeners para o NOVO MODAL de adicionar item
-        document.getElementById('btn-adicionar-item').addEventListener('click', adicionarItemAoOrcamento); // Botão "Salvar" do modal
+        document.getElementById('btn-adicionar-item').addEventListener('click', () => adicionarItemAoOrcamento());
+        document.getElementById('btn-adicionar-item-continuar').addEventListener('click', () => adicionarItemAoOrcamento({ continuar: true }));
+        ['quantidade', 'largura', 'altura'].forEach(id => document.getElementById(id).addEventListener('keydown', tratarEnterNoItem));
         document.getElementById('btn-fechar-adicionar-item').addEventListener('click', fecharModalAdicionarItem);
         document.getElementById('btn-cancelar-adicionar-item').addEventListener('click', fecharModalAdicionarItem);
         document.getElementById('codigoOrcamento').addEventListener('input', atualizarPreviewCalculo);
@@ -1053,7 +1073,7 @@ window.addEventListener('beforeunload', (event) => {
         document.getElementById('mostrarValoresItens').addEventListener('change', atualizarConfiguracaoProposta);
         document.getElementById('mostrarCustosFornecedor').addEventListener('change', atualizarConfiguracaoProposta);
 
-        inicializarSelectInteligente('codigoOrcamento');
+        inicializarSelectInteligente('codigoOrcamento', { aoSelecionar: focarCampoAposProduto });
         inicializarSelectInteligente('edicaoCodigoItem');
 
         // Outros... (adicionar mais listeners conforme necessário)
@@ -1110,7 +1130,7 @@ window.addEventListener('beforeunload', (event) => {
     // Chama a inicialização dos listeners.
     inicializarEventListeners();
     prepararAcessibilidadeModais();
-    showTab(0);
+    mostrarAbaLancamento();
 
     // Funções para controle de abas
     function showTab(index, moverFoco = false) {
@@ -1138,9 +1158,27 @@ window.addEventListener('beforeunload', (event) => {
         }
     }
 
+    function mostrarAbaLancamento(moverFoco = false) {
+        const indiceLancamento = [...document.querySelectorAll('.tab-content')].findIndex(painel => painel.id === 'tab2');
+        showTab(indiceLancamento, moverFoco);
+    }
+
     // --- INÍCIO: FUNÇÕES DA ABA DE ORÇAMENTO (MOVENDO PARA CIMA PARA RESOLVER REFERENCEERROR) ---
 
     // FUNÇÃO ADICIONADA: Estava faltando e causando o erro.
+    function itensEstaoExpandidos(id, orcamento) {
+        const escolhaDoUsuario = estadoExpansaoItens.get(`${orcamentoAtualId}:${id}`);
+        if (escolhaDoUsuario !== undefined) return escolhaDoUsuario;
+        // Sem escolha do usuário, só o produto acabado único do orçamento começa aberto.
+        return id !== 'avulsos'
+            && (orcamento.produtosAcabados || []).length === 1
+            && (orcamento.itens || []).length === 0;
+    }
+
+    function definirExpansaoItens(id, expandido) {
+        estadoExpansaoItens.set(`${orcamentoAtualId}:${id}`, expandido);
+    }
+
     function toggleItensVisibilidade(id) {
         let rows;
         if (id === 'avulsos') {
@@ -1160,6 +1198,7 @@ window.addEventListener('beforeunload', (event) => {
             if (iconElement) {
                 iconElement.textContent = isHidden ? '🔻' : '▶';
             }
+            definirExpansaoItens(id, isHidden);
         }
     }
 
@@ -1190,6 +1229,9 @@ window.addEventListener('beforeunload', (event) => {
             const margemTotalProduto = indicadoresProduto.margem;
             const margemPercentualProduto = indicadoresProduto.margemPercentual;
 
+            const expandido = itensEstaoExpandidos(produto.id, orcamento);
+            const classeVisibilidade = expandido ? '' : ' hidden-row';
+
             const produtoRow = document.createElement('tr');
             produtoRow.className = 'produto-acabado-row';
             // NOVA ABORDAGEM: O ID é armazenado em um data-attribute para o listener delegado usar.
@@ -1198,7 +1240,7 @@ window.addEventListener('beforeunload', (event) => {
             produtoRow.innerHTML = `
                 <td>
                     <strong>${produto.nome} (${(produto.itens || []).length} itens)</strong> 
-                    <span id="icon-${produto.id}" style="cursor: pointer;">▶</span> 
+                    <span id="icon-${produto.id}" style="cursor: pointer;">${expandido ? '🔻' : '▶'}</span>
                 </td>
                 <td>${produto.ambiente}</td>
                 <td colspan="8" style="font-weight:normal; font-style:italic; color: #4A4A4A;">${produto.observacoes || ''}</td> 
@@ -1225,7 +1267,7 @@ window.addEventListener('beforeunload', (event) => {
 
             (produto.itens || []).forEach(item => {
                 const itemRow = document.createElement('tr');
-                itemRow.className = `componente-row componente-row-${produto.id} hidden-row`; // Itens começam escondidos
+                itemRow.className = `componente-row componente-row-${produto.id}${classeVisibilidade}`;
                 
                 let larguraDisplay = item.largura !== null && item.largura !== undefined ? item.largura.toFixed(2) : '-';
                 let alturaDisplay = item.altura !== null && item.altura !== undefined ? item.altura.toFixed(2) : '-';
@@ -1275,7 +1317,7 @@ window.addEventListener('beforeunload', (event) => {
 
             // NOVO: Cria uma linha separada para o botão "Adicionar Item"
             const addButtonItemRow = document.createElement('tr');
-            addButtonItemRow.className = `componente-row componente-row-${produto.id} hidden-row`; // Também começa escondida
+            addButtonItemRow.className = `componente-row componente-row-${produto.id}${classeVisibilidade}`;
             addButtonItemRow.innerHTML = `
                 <td colspan="13" style="text-align: center; padding: 10px; background-color: #f5f1e8;">
                     <button class="btn btn-success btn-sm btn-add-item-to-produto" data-produto-id="${produto.id}">➕ Adicionar Item a ${produto.nome}</button>
@@ -1293,6 +1335,8 @@ window.addEventListener('beforeunload', (event) => {
             const margemTotalAvulsos = indicadoresAvulsos.margem;
             const margemPercentualAvulsos = indicadoresAvulsos.margemPercentual;
 
+            const avulsosExpandidos = itensEstaoExpandidos('avulsos', orcamento);
+
             // LINHA DE RESUMO (avulsoSummaryRow)
             const avulsoSummaryRow = document.createElement('tr');
             avulsoSummaryRow.className = 'produto-acabado-row'; 
@@ -1302,7 +1346,7 @@ window.addEventListener('beforeunload', (event) => {
             avulsoSummaryRow.innerHTML = `
                 <td>
                     <strong>Itens Avulsos (${(orcamento.itens || []).length} itens)</strong> 
-                    <span id="icon-avulsos">▶</span> 
+                    <span id="icon-avulsos">${avulsosExpandidos ? '🔻' : '▶'}</span>
                 </td>
                 <td>Diversos</td> 
                 <td colspan="8" style="font-weight:normal; font-style:italic; color: #4A4A4A;">Itens que não fazem parte de um produto acabado.</td> 
@@ -1328,8 +1372,7 @@ window.addEventListener('beforeunload', (event) => {
             orcamento.itens.forEach(item => {
                 const itemRow = document.createElement('tr');
                 
-                // Garante que a linha comece colapsada (hidden-row) e use a classe correta
-                itemRow.className = `componente-row componente-row-avulsos hidden-row`; // Itens começam escondidos
+                itemRow.className = `componente-row componente-row-avulsos${avulsosExpandidos ? '' : ' hidden-row'}`;
 
                 let larguraDisplay = item.largura !== null && item.largura !== undefined ? item.largura.toFixed(2) : '-';
                 let alturaDisplay = item.altura !== null && item.altura !== undefined ? item.altura.toFixed(2) : '-';
@@ -1375,12 +1418,6 @@ window.addEventListener('beforeunload', (event) => {
                 avulsoItemActionsCell.appendChild(deleteAvulsoButton);
                 tabelaOrcamento.appendChild(itemRow);
             });
-        }
-
-        // Se houver apenas um produto acabado, expande-o por padrão
-        if (orcamento.produtosAcabados && orcamento.produtosAcabados.length === 1 && (!orcamento.itens || orcamento.itens.length === 0)) {
-            const primeiroProdutoId = orcamento.produtosAcabados[0].id;
-            toggleItensVisibilidade(primeiroProdutoId);
         }
 
         // --- Lógica de Resumo e Totais (permanece a mesma) ---
@@ -1650,7 +1687,15 @@ window.addEventListener('beforeunload', (event) => {
 
 
 
-    async function adicionarItemAoOrcamento() {
+    function definirGravacaoDeItem(gravacao) {
+        gravacaoDeItemEmAndamento = gravacao;
+        ['btn-adicionar-item', 'btn-adicionar-item-continuar'].forEach(id => {
+            document.getElementById(id).disabled = Boolean(gravacao);
+        });
+    }
+
+    async function adicionarItemAoOrcamento({ continuar = false } = {}) {
+        if (gravacaoDeItemEmAndamento) return;
         if (!garantirOrcamentoEditavel('adicionar itens')) return;
         const produtoAcabadoId = document.getElementById('addProdutoAcabadoId').value;
         const orcamento = orcamentosSalvos[orcamentoAtualId];
@@ -1659,6 +1704,7 @@ window.addEventListener('beforeunload', (event) => {
 
         if (!produtoBase || produtoBase.status !== 'Ativo') {
             mostrarNotificacao("O produto com o código inserido não foi encontrado ou está inativo.");
+            document.getElementById('codigoOrcamento').focus();
             return;
         }
 
@@ -1723,17 +1769,64 @@ window.addEventListener('beforeunload', (event) => {
             if (!orcamento.itens) orcamento.itens = [];
             orcamento.itens.push(novoItem);
         }
+        definirExpansaoItens(produtoAcabadoId || 'avulsos', true);
 
+        const gravacao = Symbol('gravacao-de-item');
+        definirGravacaoDeItem(gravacao);
         const salvou = await salvarOrcamentoAtual();
-        if (!salvou) return;
-        fecharModalAdicionarItem(); // Fecha o modal e limpa o formulário
+        const janelaAindaAberta = gravacaoDeItemEmAndamento === gravacao;
+        if (janelaAindaAberta) definirGravacaoDeItem(null);
+        if (!salvou) return; // A peça continua preenchida na janela para tentar de novo.
+
+        if (janelaAindaAberta && continuar) {
+            mostrarItemLancadoNaJanela(novoItem);
+            limparCamposDoItem();
+            document.getElementById('codigoOrcamento').focus();
+            return;
+        }
+        if (janelaAindaAberta) fecharModalAdicionarItem(); // Fecha o modal e limpa o formulário
         mostrarNotificacao("Item adicionado ao orçamento com sucesso!", 'sucesso');
         // A UI será atualizada pelo listener
+    }
+
+    function mostrarItemLancadoNaJanela(item) {
+        itensLancadosNaJanela++;
+        const contagem = itensLancadosNaJanela === 1 ? '1 item lançado' : `${itensLancadosNaJanela} itens lançados`;
+        document.getElementById('itensLancadosNaJanela').textContent =
+            `✓ ${contagem}. Último: ${item.codigo} – ${item.descricao} (${formatarMoeda(item.precoTotal)}).`;
+    }
+
+    function focarCampoAposProduto(produto) {
+        // Persiana por m² costuma ser uma peça só, então o que falta digitar é a medida.
+        const campo = document.getElementById(
+            normalizarUnidadeMedida(produto.unidadeMedida) === 'MetroQuadrado' ? 'largura' : 'quantidade'
+        );
+        campo.focus();
+        campo.select();
+    }
+
+    function tratarEnterNoItem(event) {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        const altura = document.getElementById('altura');
+        if (event.target.id === 'largura' && !altura.value) {
+            altura.focus();
+            return;
+        }
+        adicionarItemAoOrcamento({ continuar: true });
     }
 
     // Função para limpar o formulário de adição de item (agora dentro do modal)
     function limparFormularioItem() {
         document.getElementById('ambiente').value = '';
+        document.getElementById('addProdutoAcabadoId').value = ''; // Limpa o ID do produto
+        document.getElementById('itensLancadosNaJanela').textContent = '';
+        itensLancadosNaJanela = 0;
+        limparCamposDoItem();
+    }
+
+    // Limpa só os dados da peça; o ambiente e o produto acabado valem para a próxima da sequência.
+    function limparCamposDoItem() {
         document.getElementById('categoriaItemOrcamento').value = '';
         document.getElementById('corItemOrcamento').value = '';
         document.getElementById('codigoOrcamento').value = '';
@@ -1742,7 +1835,7 @@ window.addEventListener('beforeunload', (event) => {
         document.getElementById('altura').value = '';
         document.getElementById('observacoesItem').value = '';
         document.getElementById('previewCalculo').style.display = 'none';
-        document.getElementById('addProdutoAcabadoId').value = ''; // Limpa o ID do produto
+        ajustarCamposOrcamentoPorProduto(); // Sem produto, volta a mostrar só a quantidade
     }
 
     function abrirModalAdicionarItem(produtoAcabadoId) {
@@ -1767,11 +1860,23 @@ window.addEventListener('beforeunload', (event) => {
         }
 
         abrirModal(modal.id);
+        // Sem esperar o próximo quadro: quem digita rápido escreveria no campo que ficou atrás da janela.
+        document.getElementById('codigoOrcamento').focus();
     }
 
     function fecharModalAdicionarItem() {
+        const produtoAcabadoId = document.getElementById('addProdutoAcabadoId').value;
+        const focoAnterior = focoAnteriorPorModal.get(document.getElementById('modalAdicionarItem'));
+
+        definirGravacaoDeItem(null);
         fecharModal('modalAdicionarItem');
         limparFormularioItem(); // Limpa o formulário ao fechar
+
+        // O botão que abriu a janela foi redesenhado a cada peça gravada: devolve o foco ao botão atual
+        // do mesmo produto, para a tela continuar na cortina em que o usuário estava.
+        if (!document.contains(focoAnterior) && produtoAcabadoId) {
+            document.querySelector(`.btn-add-item-to-produto[data-produto-id="${CSS.escape(produtoAcabadoId)}"]`)?.focus();
+        }
     }
 
     // --- FIM: FUNÇÕES DO NOVO FLUXO ---
@@ -1838,6 +1943,7 @@ window.addEventListener('beforeunload', (event) => {
     }
 
     async function criarProdutoAcabado() {
+        if (criacaoDeProdutoEmAndamento) return;
         if (!garantirOrcamentoEditavel('criar produtos acabados')) return;
         const nome = document.getElementById('nomeProdutoAcabado').value.trim();
         const ambiente = document.getElementById('ambienteProdutoAcabado').value.trim();
@@ -1865,7 +1971,12 @@ window.addEventListener('beforeunload', (event) => {
             orcamento.produtosAcabados = [];
         }
         orcamento.produtosAcabados.push(novoProduto);
+        definirExpansaoItens(novoProduto.id, true);
+
+        const orcamentoId = orcamentoAtualId;
+        criacaoDeProdutoEmAndamento = true;
         const salvou = await salvarOrcamentoAtual();
+        criacaoDeProdutoEmAndamento = false;
         if (!salvou) return;
         
         // Limpar campos (a UI será atualizada pelo listener)
@@ -1873,6 +1984,9 @@ window.addEventListener('beforeunload', (event) => {
         document.getElementById('ambienteProdutoAcabado').value = '';
         document.getElementById('observacoesProdutoAcabado').value = '';
         document.getElementById('observacoesClienteProdutoAcabado').value = '';
+
+        // O próximo passo é sempre lançar as peças: abre a janela direto no produto recém-criado.
+        if (orcamentoAtualId === orcamentoId) abrirModalAdicionarItem(novoProduto.id);
     }
 
     function abrirModalEdicaoProdutoAcabado(produtoAcabadoId) {
@@ -2955,8 +3069,7 @@ window.addEventListener('beforeunload', (event) => {
 
         alternarOrcamento(id);
         atualizarSeletoresOrcamento(id);
-        const indiceLancamento = [...document.querySelectorAll('.tab-content')].findIndex(painel => painel.id === 'tab2');
-        showTab(indiceLancamento, true);
+        mostrarAbaLancamento(true);
     }
 
     // --- INÍCIO: ABA FINANCEIRO (ETAPA 3B2) ---
@@ -3678,7 +3791,7 @@ window.addEventListener('beforeunload', (event) => {
     }
     // --- FIM: PAGAMENTOS DO PEDIDO E CONTAS A RECEBER (ETAPA 4B2A) ---
 
-    function inicializarSelectInteligente(inputId) {
+    function inicializarSelectInteligente(inputId, { aoSelecionar } = {}) {
         const input = document.getElementById(inputId);
         if (!input) {
             console.error(`Elemento #${inputId} não encontrado.`);
@@ -3706,6 +3819,8 @@ window.addEventListener('beforeunload', (event) => {
         wrapper.appendChild(dropdown);
 
         let indiceAtivo = -1;
+        // Escolher um produto dispara "input" para recalcular a prévia; a lista não deve reabrir por isso.
+        let selecionando = false;
 
         const obterItens = () => [...dropdown.querySelectorAll('.select-inteligente-item:not(.sem-resultado)')];
 
@@ -3745,32 +3860,28 @@ window.addEventListener('beforeunload', (event) => {
                 document.getElementById('edicaoCorItem').value = produto.cor || '-';
             }
 
+            selecionando = true;
             input.dispatchEvent(new Event('input', { bubbles: true }));
+            selecionando = false;
+            if (produto) aoSelecionar?.(produto);
         };
 
         input.addEventListener('input', function() {
-            const termoBusca = this.value.toLowerCase().trim();
+            if (selecionando) return;
+            const termoBusca = this.value.trim();
 
             if (termoBusca.length < 2) {
                 fecharDropdown();
                 return;
             }
 
-            const resultados = precos.filter(p => 
-                p.status === 'Ativo' && (
-                    p.codigo.toLowerCase().includes(termoBusca) ||
-                    p.descricao.toLowerCase().includes(termoBusca) ||
-                    (p.cor && p.cor.toLowerCase().includes(termoBusca)) ||
-                    (p.fornecedor && p.fornecedor.toLowerCase().includes(termoBusca)) ||
-                    (p.categoria && p.categoria.toLowerCase().includes(termoBusca))
-                )
-            );
+            const { total, sugestoes } = buscarProdutosParaItem(precos, termoBusca);
 
             dropdown.replaceChildren();
             indiceAtivo = -1;
 
-            if (resultados.length > 0) {
-                resultados.slice(0, 10).forEach((produto, indice) => {
+            if (total > 0) {
+                sugestoes.forEach((produto, indice) => {
                     const item = document.createElement('div');
                     item.className = 'select-inteligente-item';
                     item.dataset.codigo = produto.codigo;
@@ -3792,6 +3903,12 @@ window.addEventListener('beforeunload', (event) => {
 
                     dropdown.appendChild(item);
                 });
+                if (total > sugestoes.length) {
+                    const aviso = document.createElement('div');
+                    aviso.className = 'select-inteligente-aviso';
+                    aviso.textContent = `Mostrando ${sugestoes.length} de ${total}. Digite mais uma palavra para refinar.`;
+                    dropdown.appendChild(aviso);
+                }
             } else {
                 const semResultado = document.createElement('div');
                 semResultado.className = 'select-inteligente-item sem-resultado';
@@ -3803,6 +3920,11 @@ window.addEventListener('beforeunload', (event) => {
             input.setAttribute('aria-expanded', 'true');
         });
 
+        // Mantém o foco na busca enquanto o usuário clica na lista; ao sair do campo, a lista fecha
+        // para não cobrir a quantidade e as medidas.
+        dropdown.addEventListener('mousedown', (event) => event.preventDefault());
+        input.addEventListener('blur', fecharDropdown);
+
         dropdown.addEventListener('click', function(e) {
             const item = e.target.closest('.select-inteligente-item');
             selecionarItem(item);
@@ -3812,6 +3934,16 @@ window.addEventListener('beforeunload', (event) => {
             if (event.key === 'Escape') {
                 if (dropdown.style.display !== 'none') event.stopPropagation();
                 fecharDropdown();
+                return;
+            }
+
+            if (event.key === 'Enter' && dropdown.style.display === 'none' && aoSelecionar) {
+                // Lista fechada com o código já preenchido: Enter só avança para a quantidade ou medida.
+                const produto = precos.find(p => p.codigo === input.value.trim().toUpperCase());
+                if (produto) {
+                    event.preventDefault();
+                    aoSelecionar(produto);
+                }
                 return;
             }
 
@@ -4092,18 +4224,12 @@ window.addEventListener('beforeunload', (event) => {
     }
 
     function filtrarProdutos() {
-        const busca = document.getElementById('buscaProdutos').value.toLowerCase();
+        const busca = document.getElementById('buscaProdutos').value;
         const filtroFornecedor = document.getElementById('filtroFornecedor').value;
         const filtroCategoria = document.getElementById('filtroCategoria').value;
         const filtroStatus = document.getElementById('filtroStatus').value;
         listaProdutosFiltrada = precos.filter(produto => {
-            const matchBusca = (
-                produto.codigo.toLowerCase().includes(busca) ||
-                produto.descricao.toLowerCase().includes(busca) ||
-                (produto.cor && produto.cor.toLowerCase().includes(busca)) ||
-                (produto.fornecedor && produto.fornecedor.toLowerCase().includes(busca)) ||
-                (produto.categoria && produto.categoria.toLowerCase().includes(busca))
-            );
+            const matchBusca = produtoCorrespondeABusca(produto, busca);
             const matchFornecedor = (filtroFornecedor === '' || produto.fornecedor === filtroFornecedor);
             const matchCategoria = (filtroCategoria === '' || produto.categoria === filtroCategoria);
             const matchStatus = (filtroStatus === '' || produto.status === filtroStatus);
@@ -4473,6 +4599,7 @@ window.addEventListener('beforeunload', (event) => {
         modal.setAttribute('aria-hidden', 'false');
 
         window.requestAnimationFrame(() => {
+            if (modal.contains(document.activeElement)) return; // Quem abriu a janela já posicionou o cursor
             const primeiroCampo = modal.querySelector('input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled)')
                 || modal.querySelector('button:not(:disabled)');
             primeiroCampo?.focus();
@@ -5348,13 +5475,27 @@ window.addEventListener('beforeunload', (event) => {
     }
 
     async function criarNovoOrcamento() {
+        // A aba fica bloqueada até o orçamento novo abrir. Antes, a tela continuava no orçamento anterior
+        // e o nome do cliente novo era gravado por cima do cliente antigo.
+        const abaLancamento = document.getElementById('tab2');
+        abaLancamento.inert = true;
+        let criado = false;
+        try {
+            criado = await gravarNovoOrcamento();
+        } finally {
+            abaLancamento.inert = false;
+        }
+        document.getElementById(criado ? 'nomeCliente' : 'btn-novo-orcamento').focus();
+    }
+
+    async function gravarNovoOrcamento() {
         let newId;
         try {
             newId = await reservarProximoIdSequencial();
         } catch (error) {
             console.error('Erro ao reservar o número do orçamento:', error);
             mostrarNotificacao('Não foi possível reservar um número para o orçamento. Verifique a conexão e tente novamente.');
-            return;
+            return false;
         }
 
         // Data CIVIL de Brasília (mesmo contrato da duplicação), nunca a data UTC do toISOString().
@@ -5403,11 +5544,19 @@ window.addEventListener('beforeunload', (event) => {
             const orcamentoRef = doc(db, "orcamentos", newId);
             await setDoc(orcamentoRef, novoOrcamento);
 
+            // Abre o orçamento recém-criado, como na duplicação.
+            orcamentosSalvos[newId] = novoOrcamento;
+            orcamentosPersistidos[newId] = structuredClone(novoOrcamento);
+            orcamentoAtualId = newId;
+            atualizarSeletoresOrcamento(newId);
+            preencherInfoOrcamento();
+
             mostrarNotificacao(`Novo orçamento criado com ID: ${newId}.`);
-            // O listener irá atualizar a UI
+            return true;
         } catch (error) {
             console.error("Erro ao criar novo orçamento no Firestore:", error);
             mostrarNotificacao("Falha ao criar novo orçamento. Tente novamente.");
+            return false;
         }
     }
 
@@ -5970,7 +6119,7 @@ window.addEventListener('beforeunload', (event) => {
         const seletor = document.getElementById('seletorOrcamento');
         const idSalvo = seletor.value;
         seletor.innerHTML = ''; // Limpa as opções existentes
-        const idsOrdenados = Object.keys(orcamentosSalvos).sort();
+        const idsOrdenados = ordenarIdsPorMaisRecente(Object.keys(orcamentosSalvos));
 
         idsOrdenados.forEach(id => {
             const orcamento = orcamentosSalvos[id];
@@ -6016,6 +6165,25 @@ window.addEventListener('beforeunload', (event) => {
         return data; // Retorna a data original se não for possível formatar
     }
     
+    function atualizarResumoMaisDados(orcamento) {
+        // O bloco começa recolhido: o resumo mostra o que já está preenchido, para nada ficar escondido.
+        const info = orcamento.infoGerais || {};
+        const percentualComissao = obterPercentualComissao(orcamento);
+        const partes = [
+            info.dataOrcamento && `Data ${formatarData(info.dataOrcamento)}`,
+            info.prazoValidade ? `Validade ${formatarData(info.prazoValidade)}` : 'Sem validade',
+            info.prazoEntrega && `Entrega ${info.prazoEntrega}`,
+            info.nomeComissionado && `Arquiteto ${info.nomeComissionado}`,
+            percentualComissao > 0 && `Comissão ${formatarPercentualComissao(percentualComissao)}%`,
+            ehDataCivilValida(info.proximoFollowUp) && `Follow-up ${formatarData(info.proximoFollowUp)}`,
+            info.dataInstalacao && `Instalação ${formatarData(info.dataInstalacao)}`,
+            info.nomeCostureira && `Costureira ${info.nomeCostureira}`,
+            info.nomeInstalador && `Instalador ${info.nomeInstalador}`,
+            info.observacoesGerais && 'Com observações'
+        ];
+        document.getElementById('resumoMaisDados').textContent = partes.filter(Boolean).join(' · ');
+    }
+
     function preencherInfoOrcamento() {
         const orcamento = orcamentosSalvos[orcamentoAtualId];
         if (orcamento) {
@@ -6051,6 +6219,7 @@ window.addEventListener('beforeunload', (event) => {
             document.getElementById('mostrarValoresItens').checked = apresentacao.mostrarValoresItens === true;
             document.getElementById('mostrarCustosFornecedor').checked = apresentacao.mostrarCustosFornecedor === true;
             atualizarEstadoControlesProposta();
+            atualizarResumoMaisDados(orcamento);
             
             renderizarItensOrcamento();
             atualizarPropostaCliente();

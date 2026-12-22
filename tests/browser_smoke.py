@@ -238,6 +238,12 @@ def main():
         page.locator("#app-container").wait_for(state="visible")
         page.locator("#sync-status").wait_for(state="visible")
 
+        # O sistema abre no lançamento, com os dados secundários recolhidos.
+        assert page.locator("#btn-tab-1").get_attribute("aria-selected") == "true"
+        assert not page.locator("#nomeComissionado").is_visible()
+        page.locator("#maisDadosOrcamento > summary").click()
+        assert page.locator("#nomeComissionado").is_visible()
+
         assert page.locator('.modal[role="dialog"][aria-modal="true"][aria-labelledby]').count() == 14
         assert page.locator('button.close-button[aria-label]').count() == 14
         unlabeled_controls = page.evaluate("""() => [...document.querySelectorAll('input:not([type="hidden"]), select, textarea')]
@@ -346,7 +352,9 @@ def main():
         tabs.nth(1).click()
         page.locator("#btn-novo-orcamento").click()
         page.wait_for_function("[...document.querySelectorAll('#seletorOrcamento option')].some(opcao => opcao.value === 'ORC-03')")
-        seletor.select_option("ORC-03")
+        # O orçamento novo já abre selecionado, sem escolher na lista.
+        page.wait_for_function("document.getElementById('orcamentoId').textContent === 'ORC-03'")
+        assert seletor.input_value() == "ORC-03"
         assert page.locator("#orcamentoId").inner_text() == "ORC-03"
         assert status.inner_text() == "Em negociação"
         preencher_e_sair(page.locator("#nomeCliente"), "Cliente Follow-up")
@@ -563,7 +571,9 @@ def main():
         # 1. Criar orçamento sem comissão.
         page.locator("#btn-novo-orcamento").click()
         page.wait_for_function("[...document.querySelectorAll('#seletorOrcamento option')].some(opcao => opcao.value === 'ORC-04')")
-        seletor.select_option("ORC-04")
+        # O orçamento novo já abre selecionado, sem escolher na lista.
+        page.wait_for_function("document.getElementById('orcamentoId').textContent === 'ORC-04'")
+        assert seletor.input_value() == "ORC-04"
         assert page.locator("#orcamentoId").inner_text() == "ORC-04"
         assert not venda_com_comissao.is_checked()
         assert percentual_comissao.input_value() == "0,00"
@@ -596,8 +606,7 @@ def main():
         preencher_e_sair(page.locator("#nomeProdutoAcabado"), "Cortina Etapa 2B")
         preencher_e_sair(page.locator("#ambienteProdutoAcabado"), "Sala Etapa 2B")
         page.locator("#btn-criar-produto-acabado").click()
-        page.locator(".btn-add-item-to-produto").wait_for(state="visible")
-        page.locator(".btn-add-item-to-produto").click()
+        # Criar o produto acabado já abre a janela de peças.
         page.locator("#modalAdicionarItem").wait_for(state="visible")
         page.locator("#codigoOrcamento").fill("TEST-UNIT")
         page.locator("#codigoOrcamento").press("Escape")
@@ -981,7 +990,9 @@ def main():
         # C. Confirmar pedido exige internet: offline, nada é gravado.
         page.locator("#btn-novo-orcamento").click()
         page.wait_for_function("[...document.querySelectorAll('#seletorOrcamento option')].some(opcao => opcao.value === 'ORC-91')")
-        seletor.select_option("ORC-91")
+        # O orçamento novo já abre selecionado, sem escolher na lista.
+        page.wait_for_function("document.getElementById('orcamentoId').textContent === 'ORC-91'")
+        assert seletor.input_value() == "ORC-91"
         preencher_e_sair(page.locator("#nomeCliente"), "Cliente Snapshot 3B1")
         page.locator("#btn-adicionar-item-avulso").click()
         page.locator("#modalAdicionarItem").wait_for(state="visible")
@@ -2057,7 +2068,6 @@ def main():
             "(antes) => [...document.querySelectorAll('#seletorOrcamento option')].map(o => o.value).find(v => v && !antes.includes(v))",
             ids_antes_da_criacao,
         )
-        seletor.select_option(id_criado_noturno)
         page.wait_for_function(f"document.getElementById('orcamentoId').textContent === '{id_criado_noturno}'")
         assert page.locator("#dataOrcamento").input_value() == "2026-09-27"
         assert data_orcamento_persistida(id_criado_noturno) == "2026-09-27", data_orcamento_persistida(id_criado_noturno)
