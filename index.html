@@ -289,6 +289,47 @@
             color: #4A4A4A;
         }
 
+        .mais-dados {
+            margin: 0 0 15px;
+            border: 2px solid #E5E5E5;
+            border-radius: 12px;
+            min-width: 0;
+        }
+
+        .mais-dados > summary {
+            padding: 12px 16px;
+            min-height: 44px;
+            font-weight: 700;
+            color: #4A4A4A;
+            cursor: pointer;
+            overflow-wrap: anywhere;
+        }
+
+        .mais-dados > summary:focus-visible {
+            outline: 3px solid rgba(212, 175, 55, 0.6);
+            outline-offset: 2px;
+            border-radius: 10px;
+        }
+
+        .mais-dados-resumo {
+            margin-left: 8px;
+            font-weight: 400;
+        }
+
+        .mais-dados-conteudo {
+            padding: 4px 16px 0;
+        }
+
+        .itens-lancados {
+            margin: 12px 0 0;
+            font-weight: 600;
+            color: #2E7D32;
+        }
+
+        .itens-lancados:empty {
+            display: none;
+        }
+
         .grupo-comissionado {
             margin: 0 0 15px;
             padding: 12px 16px 0;
@@ -1516,6 +1557,13 @@
             font-style: italic;
         }
 
+        .select-inteligente-aviso {
+            padding: 10px 16px;
+            font-size: 0.85em;
+            color: #4A4A4A;
+            text-align: center;
+        }
+
         .select-inteligente-item.sem-resultado {
             color: #A65555;
             cursor: default;
@@ -1796,6 +1844,24 @@
             .budget-report-actions {
                 align-items: stretch;
                 flex-direction: column;
+            }
+
+            /* No celular as ações do orçamento ficam em duas colunas, para o cliente aparecer logo. */
+            .budget-control {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+            }
+
+            .budget-control > .form-group,
+            .budget-control > .document-status,
+            .budget-control > .info-pedido,
+            .budget-control > .budget-report-actions {
+                grid-column: 1 / -1;
+            }
+
+            .budget-control > .btn {
+                min-width: 0;
+                padding-inline: 8px;
             }
 
             .modal {
@@ -2154,88 +2220,93 @@
                         <small id="ajudaCelularCliente" class="campo-ajuda" aria-live="polite"></small>
                     </div>
                 </div>
-                <fieldset class="grupo-comissionado">
-                    <legend>Arquiteto / Comissionado (opcional)</legend>
-                    <div class="form-row">
-                        <div class="form-group" style="flex: 3;">
-                            <label for="nomeComissionado">Nome do Arquiteto / Comissionado:</label>
-                            <input type="text" id="nomeComissionado" placeholder="Nome do arquiteto ou comissionado" autocomplete="off">
-                        </div>
-                        <div class="form-group">
-                            <label for="celularComissionado">Celular do Arquiteto / Comissionado:</label>
-                            <div class="campo-contato">
-                                <input type="tel" id="celularComissionado" inputmode="tel" autocomplete="off" placeholder="(11) 98765-4321" aria-describedby="ajudaCelularComissionado">
-                                <a id="whatsappComissionado" class="btn btn-whatsapp" target="_blank" rel="noopener noreferrer" aria-disabled="true" aria-describedby="ajudaCelularComissionado">WhatsApp</a>
+                <details id="maisDadosOrcamento" class="mais-dados">
+                    <summary>Mais dados do orçamento <span id="resumoMaisDados" class="mais-dados-resumo"></span></summary>
+                    <div class="mais-dados-conteudo">
+                        <fieldset class="grupo-comissionado">
+                            <legend>Arquiteto / Comissionado (opcional)</legend>
+                            <div class="form-row">
+                                <div class="form-group" style="flex: 3;">
+                                    <label for="nomeComissionado">Nome do Arquiteto / Comissionado:</label>
+                                    <input type="text" id="nomeComissionado" placeholder="Nome do arquiteto ou comissionado" autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label for="celularComissionado">Celular do Arquiteto / Comissionado:</label>
+                                    <div class="campo-contato">
+                                        <input type="tel" id="celularComissionado" inputmode="tel" autocomplete="off" placeholder="(11) 98765-4321" aria-describedby="ajudaCelularComissionado">
+                                        <a id="whatsappComissionado" class="btn btn-whatsapp" target="_blank" rel="noopener noreferrer" aria-disabled="true" aria-describedby="ajudaCelularComissionado">WhatsApp</a>
+                                    </div>
+                                    <small id="ajudaCelularComissionado" class="campo-ajuda" aria-live="polite"></small>
+                                </div>
                             </div>
-                            <small id="ajudaCelularComissionado" class="campo-ajuda" aria-live="polite"></small>
-                        </div>
-                    </div>
-                    <div class="form-row comissao-controles">
-                        <div class="form-group comissao-ativa">
-                            <label for="vendaComComissao" class="checkbox-inline">
-                                <input type="checkbox" id="vendaComComissao">
-                                <span>Venda com comissão</span>
-                            </label>
-                        </div>
-                        <div class="form-group">
-                            <label for="percentualComissao">Percentual da comissão:</label>
-                            <div class="campo-percentual">
-                                <input type="text" id="percentualComissao" class="campo-curto" inputmode="decimal" autocomplete="off" value="0,00" aria-describedby="ajudaComissao">
-                                <span aria-hidden="true">%</span>
+                            <div class="form-row comissao-controles">
+                                <div class="form-group comissao-ativa">
+                                    <label for="vendaComComissao" class="checkbox-inline">
+                                        <input type="checkbox" id="vendaComComissao">
+                                        <span>Venda com comissão</span>
+                                    </label>
+                                </div>
+                                <div class="form-group">
+                                    <label for="percentualComissao">Percentual da comissão:</label>
+                                    <div class="campo-percentual">
+                                        <input type="text" id="percentualComissao" class="campo-curto" inputmode="decimal" autocomplete="off" value="0,00" aria-describedby="ajudaComissao">
+                                        <span aria-hidden="true">%</span>
+                                    </div>
+                                    <small id="ajudaComissao" class="campo-ajuda" aria-live="polite"></small>
+                                </div>
                             </div>
-                            <small id="ajudaComissao" class="campo-ajuda" aria-live="polite"></small>
+                        </fieldset>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="dataOrcamento">Data do Orçamento:</label>
+                                <input type="date" id="dataOrcamento" class="campo-curto">
+                            </div>
+                            <div class="form-group">
+                                <label for="prazoValidade">Prazo de Validade:</label>
+                                <input type="date" id="prazoValidade" class="campo-curto">
+                            </div>
+                            <div class="form-group">
+                                <label for="prazoEntrega">Prazo de Entrega:</label>
+                                <input type="text" id="prazoEntrega" placeholder="Ex: 30 dias úteis" class="campo-curto">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="proximoFollowUp">Próximo follow-up:</label>
+                                <input type="date" id="proximoFollowUp" class="campo-curto">
+                            </div>
+                            <div class="form-group" style="flex: 3;">
+                                <label for="observacaoFollowUp">Observação do follow-up:</label>
+                                <textarea id="observacaoFollowUp" rows="2" placeholder="Ex.: ligar para saber a decisão do cliente"></textarea>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="dataInstalacao">Data da Instalação:</label>
+                                <input type="date" id="dataInstalacao" class="campo-curto">
+                            </div>
+
+                            <div class="form-group">
+                                <label for="nomeCostureira">Nome da Costureira:</label>
+                                <input type="text" id="nomeCostureira" name="costureira_field" placeholder="Ex: Maria" class="campo-medio" autocomplete="off">
+                            </div>
+
+                            <div class="form-group" style="flex: 2;">
+                                <label for="enderecoCostureira">Endereço da Costureira / Entrega ao Fornecedor:</label>
+                                <input type="text" id="enderecoCostureira" placeholder="Endereço de entrega do material">
+                            </div>
+
+                            <div class="form-group">
+                                <label for="nomeInstalador">Nome do Instalador:</label>
+                                <input type="text" id="nomeInstalador" name="instalador_field" placeholder="Ex: João" class="campo-medio" autocomplete="off">
+                            </div>
+                            <div class="form-group-full">
+                                <label for="observacoesGerais">Observações Gerais:</label>
+                                <textarea id="observacoesGerais" rows="4" placeholder="Insira quaisquer observações relevantes para o orçamento."></textarea>
+                            </div>
                         </div>
                     </div>
-                </fieldset>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="dataOrcamento">Data do Orçamento:</label>
-                        <input type="date" id="dataOrcamento" class="campo-curto">
-                    </div>
-                    <div class="form-group">
-                        <label for="prazoValidade">Prazo de Validade:</label>
-                        <input type="date" id="prazoValidade" class="campo-curto">
-                    </div>
-                    <div class="form-group">
-                        <label for="prazoEntrega">Prazo de Entrega:</label>
-                        <input type="text" id="prazoEntrega" placeholder="Ex: 30 dias úteis" class="campo-curto">
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="proximoFollowUp">Próximo follow-up:</label>
-                        <input type="date" id="proximoFollowUp" class="campo-curto">
-                    </div>
-                    <div class="form-group" style="flex: 3;">
-                        <label for="observacaoFollowUp">Observação do follow-up:</label>
-                        <textarea id="observacaoFollowUp" rows="2" placeholder="Ex.: ligar para saber a decisão do cliente"></textarea>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="dataInstalacao">Data da Instalação:</label>
-                        <input type="date" id="dataInstalacao" class="campo-curto"> 
-                    </div>
-
-                    <div class="form-group">
-                        <label for="nomeCostureira">Nome da Costureira:</label>
-                        <input type="text" id="nomeCostureira" name="costureira_field" placeholder="Ex: Maria" class="campo-medio" autocomplete="off">
-                    </div>
-
-                    <div class="form-group" style="flex: 2;">
-                        <label for="enderecoCostureira">Endereço da Costureira / Entrega ao Fornecedor:</label>
-                        <input type="text" id="enderecoCostureira" placeholder="Endereço de entrega do material">
-                    </div>
-
-                    <div class="form-group">
-                        <label for="nomeInstalador">Nome do Instalador:</label>
-                        <input type="text" id="nomeInstalador" name="instalador_field" placeholder="Ex: João" class="campo-medio" autocomplete="off">
-                    </div>
-                    <div class="form-group-full">
-                        <label for="observacoesGerais">Observações Gerais:</label>
-                        <textarea id="observacoesGerais" rows="4" placeholder="Insira quaisquer observações relevantes para o orçamento."></textarea>
-                    </div>
-                </div>
+                </details>
             </div>
 
             <div class="form-container">
@@ -2250,16 +2321,19 @@
                         <input type="text" id="ambienteProdutoAcabado" placeholder="Ex: Sala de Estar">
                     </div>
                 </div>
-                <div class="form-row">
-                    <div class="form-group-full">
-                        <label for="observacoesProdutoAcabado">Instruções para o Instalador:</label>
-                        <textarea id="observacoesProdutoAcabado" rows="2" placeholder="Descrição completa do produto acabado"></textarea>
+                <details class="mais-dados">
+                    <summary>Observações do produto (opcional)</summary>
+                    <div class="mais-dados-conteudo form-row">
+                        <div class="form-group-full">
+                            <label for="observacoesProdutoAcabado">Instruções para o Instalador:</label>
+                            <textarea id="observacoesProdutoAcabado" rows="2" placeholder="Descrição completa do produto acabado"></textarea>
+                        </div>
+                        <div class="form-group-full">
+                            <label for="observacoesClienteProdutoAcabado">Observação para o Cliente:</label>
+                            <textarea id="observacoesClienteProdutoAcabado" rows="2" placeholder="Informação que deve aparecer junto deste produto na proposta"></textarea>
+                        </div>
                     </div>
-                    <div class="form-group-full">
-                        <label for="observacoesClienteProdutoAcabado">Observação para o Cliente:</label>
-                        <textarea id="observacoesClienteProdutoAcabado" rows="2" placeholder="Informação que deve aparecer junto deste produto na proposta"></textarea>
-                    </div>
-                </div>
+                </details>
                 <button id="btn-criar-produto-acabado" class="btn btn-primary" type="button">Criar Produto Acabado</button>
             </div>
             
@@ -2566,6 +2640,10 @@
                     <input type="hidden" id="addProdutoAcabadoId">
 
                     <div class="form-row">
+                        <div class="form-group" style="flex: 2;">
+                            <label for="codigoOrcamento">Buscar Item (Código, Descrição, etc.):</label>
+                            <input id="codigoOrcamento" name="busca_item_field" placeholder="Digite para buscar" autocomplete="off">
+                        </div>
                         <div class="form-group">
                             <label for="ambiente">Ambiente:</label>
                             <input type="text" id="ambiente" placeholder="Ex: Sala de Estar" readonly>
@@ -2577,10 +2655,6 @@
                         <div class="form-group">
                             <label for="corItemOrcamento">Cor:</label>
                             <input type="text" id="corItemOrcamento" placeholder="Automático" readonly>
-                        </div>
-                        <div class="form-group" style="flex: 2;">
-                            <label for="codigoOrcamento">Buscar Item (Código, Descrição, etc.):</label>
-                            <input id="codigoOrcamento" name="busca_item_field" placeholder="Digite para buscar" autocomplete="off">
                         </div>
                     </div>
                     <div class="form-row">
@@ -2606,10 +2680,12 @@
                         </div>
                     </div>
                     <div id="previewCalculo" style="display: none;"></div>
+                    <p id="itensLancadosNaJanela" class="itens-lancados" role="status" aria-live="polite"></p>
                     
                     <div style="text-align: right; margin-top: 20px;">
-                        <button id="btn-cancelar-adicionar-item" class="btn btn-secondary" type="button">Cancelar</button>
-                        <button id="btn-adicionar-item" class="btn btn-primary" type="button">Adicionar Item</button>
+                        <button id="btn-cancelar-adicionar-item" class="btn btn-secondary" type="button">Fechar</button>
+                        <button id="btn-adicionar-item" class="btn btn-secondary" type="button">Adicionar e fechar</button>
+                        <button id="btn-adicionar-item-continuar" class="btn btn-primary" type="button">Adicionar e lançar outro</button>
                     </div>
                 </div>
             </div>
