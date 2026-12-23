@@ -142,6 +142,23 @@ test('módulos importados pela aplicação fazem parte do pacote do Hosting', as
     assert.deepEqual([...importados].filter(modulo => !publicados.has(modulo)).sort(), []);
 });
 
+test('botão Ajuda abre o guia, que faz parte do pacote do Hosting', async () => {
+    const guia = html.match(/<a id="btn-ajuda"[^>]*href="([^"]+)"/)?.[1];
+    assert.equal(guia, 'guia.html');
+    const scriptPublicacao = await readFile(new URL('../scripts/build-hosting.mjs', import.meta.url), 'utf8');
+    assert.ok(scriptPublicacao.includes(`'${guia}'`), 'o guia não está na lista de arquivos publicados');
+    // Na impressão o cabeçalho fica atrás da proposta: o link continuaria clicável no PDF do cliente.
+    assert.match(html, /@media print[\s\S]*?#btn-ajuda, \.header,[^{]*\{\s*display: none !important;/);
+
+    // O guia cita os botões e as abas pelo nome: se um rótulo mudar na tela, o guia precisa mudar junto.
+    const limpar = texto => texto.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    const telas = limpar(html) + limpar(appSource);
+    const textoDoGuia = await readFile(new URL(`../${guia}`, import.meta.url), 'utf8');
+    const rotulos = [...textoDoGuia.matchAll(/<span class="(?:botao|aba)[^"]*">([^<]+)<\/span>/g)].map(match => limpar(match[1]));
+    assert.ok(rotulos.length > 20);
+    assert.deepEqual(rotulos.filter(rotulo => !telas.includes(rotulo)), []);
+});
+
 test('contatos usam campo de telefone e links de WhatsApp seguros', () => {
     ['celularCliente', 'celularComissionado', 'celularCostureira', 'celularInstalador'].forEach(id => {
         assert.match(html, new RegExp(`<input type=["']tel["'] id=["']${id}["']`));
