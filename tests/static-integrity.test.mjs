@@ -48,10 +48,10 @@ test('abas, modais e ordenação usam controles semânticos', () => {
     // Seis abas: Follow-ups (Etapa 1) e Financeiro (Etapa 3B2).
     assert.equal((html.match(/role=["']tab["']/g) || []).length, 6);
     assert.equal((html.match(/role=["']tabpanel["']/g) || []).length, 6);
-    // Catorze modais: os modais de recebimento/reembolso/edição e de cancelamento de lançamento
-    // foram incluídos na Etapa 4B2A.
-    assert.equal((html.match(/class=["']modal["'][^>]+role=["']dialog["']/g) || []).length, 14);
-    assert.equal((html.match(/class=["']close-button["']/g) || []).length, 14);
+    // Dezessete modais: recebimento/reembolso/edição e cancelamento de lançamento (Etapa 4B2A) e os
+    // três das composições (salvar, lançar e gerenciar).
+    assert.equal((html.match(/class=["']modal["'][^>]+role=["']dialog["']/g) || []).length, 17);
+    assert.equal((html.match(/class=["']close-button["']/g) || []).length, 17);
     assert.doesNotMatch(html, /<span[^>]+class=["']close-button["']/i);
     assert.equal((html.match(/class=["']sort-button["']/g) || []).length, 10);
 });
@@ -259,7 +259,7 @@ test('regras do Firestore protegem pedidos sem abrir permissões genéricas em o
     assert.match(firestoreRules, /&& !\('pedido' in antes\)/);
     assert.match(firestoreRules, /affectedKeys\(\)\.hasOnly\(\['infoGerais', 'apresentacao', 'firestoreId', 'pedido'\]\)/);
     // As demais coleções não mudaram.
-    ['precos', 'fornecedores', 'categorias', 'unidadesDeMedida', 'contadores'].forEach(colecao => {
+    ['precos', 'fornecedores', 'categorias', 'unidadesDeMedida', 'composicoes', 'contadores'].forEach(colecao => {
         assert.match(firestoreRules, new RegExp(`match /${colecao}/\\{documentId\\} \\{\\s*allow read, write: if isSignedIn\\(\\);\\s*\\}`));
     });
     // Os testes das regras rodam só no emulador, com um projeto demo que nunca aponta para produção.

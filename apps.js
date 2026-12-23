@@ -42,6 +42,15 @@ import {
     produtoCorrespondeABusca
 } from './quote-entry-domain.js';
 import {
+    camposDaLinha,
+    criarLinhasDaComposicao,
+    descreverPendencias,
+    encontrarComposicaoPorNome,
+    localizarPendencias,
+    montarComposicao,
+    ordenarComposicoes
+} from './compositions-domain.js';
+import {
     ErroMovimento,
     FORMAS_PAGAMENTO,
     SITUACOES_FINANCEIRAS,
@@ -150,6 +159,13 @@ const estadoExpansaoItens = new Map();
 let gravacaoDeItemEmAndamento = null;
 let itensLancadosNaJanela = 0;
 let criacaoDeProdutoEmAndamento = false;
+let composicoes = [];
+// Só vira true com um snapshot válido: sem ele não dá para saber se o nome já existe, e salvar criaria
+// uma composição repetida.
+let composicoesCarregadas = false;
+// Itens da cortina que está sendo salva como composição e cortina que está sendo lançada a partir de uma.
+let itensParaComposicao = [];
+let lancamentoDeComposicao = null;
 // Campo de celular -> link de WhatsApp e texto de ajuda correspondentes.
 const CONTATOS_WHATSAPP = {
     celularCliente: { link: 'whatsappCliente', ajuda: 'ajudaCelularCliente' },
@@ -614,6 +630,23 @@ function escutarUnidadesDeMedida() {
     unsubscribeListeners.push(unsubscribe);
 }
 
+function escutarComposicoes() {
+    const unsubscribe = onSnapshot(collection(db, 'composicoes'), (snapshot) => {
+        composicoes = ordenarComposicoes(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        composicoesCarregadas = true;
+        atualizarSeletorComposicoes();
+        if (document.getElementById('modalGerenciarComposicoes').classList.contains('active')) renderizarListaComposicoes();
+    }, (error) => {
+        // As composições são um atalho: sem elas o lançamento item por item continua funcionando, então a
+        // falha não derruba o estado de sincronização do sistema. Quem tentar salvar uma é avisado.
+        console.error('Erro ao sincronizar composições:', error);
+        composicoes = [];
+        composicoesCarregadas = false;
+        atualizarSeletorComposicoes();
+    });
+    unsubscribeListeners.push(unsubscribe);
+}
+
 /**
  * NOVA ABORDAGEM: Função chamada uma única vez para garantir que existe pelo menos um orçamento.
  * Se não houver nenhum, cria o primeiro. Isso evita a condição de corrida do listener.
@@ -773,6 +806,7 @@ onAuthStateChanged(auth, async (user) => {
             escutarFornecedores();
             escutarCategorias();
             escutarUnidadesDeMedida();
+            escutarComposicoes();
             escutarOrcamentos();
             ajustarCamposCadastroPorUnidade(); // Garante que o campo Altura Padrão seja ajustado na inicialização
 
@@ -886,6 +920,30 @@ window.addEventListener('beforeunload', (event) => {
             if (botaoAbrir) abrirOrcamentoDoFollowUp(botaoAbrir.dataset.orcamentoId);
         });
         document.getElementById('btn-criar-produto-acabado').addEventListener('click', criarProdutoAcabado);
+        document.getElementById('composicaoProdutoAcabado').addEventListener('change', aplicarComposicaoEscolhida);
+        document.getElementById('btn-fechar-composicao').addEventListener('click', fecharModalComposicao);
+        document.getElementById('btn-cancelar-composicao').addEventListener('click', fecharModalComposicao);
+        document.getElementById('btn-lancar-composicao').addEventListener('click', lancarComposicao);
+        const linhasComposicao = document.getElementById('linhasComposicao');
+        linhasComposicao.addEventListener('input', atualizarMedidaDaLinha);
+        linhasComposicao.addEventListener('keydown', tratarTeclaNaLinha);
+        linhasComposicao.addEventListener('click', tratarCliqueNaLinha);
+        document.getElementById('btn-fechar-salvar-composicao').addEventListener('click', () => fecharModal('modalSalvarComposicao'));
+        document.getElementById('btn-cancelar-salvar-composicao').addEventListener('click', () => fecharModal('modalSalvarComposicao'));
+        document.getElementById('btn-salvar-composicao').addEventListener('click', salvarComposicao);
+        document.getElementById('nomeComposicao').addEventListener('input', atualizarAvisoDeSubstituicao);
+        document.getElementById('nomeComposicao').addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter') return;
+            // Ao fechar, o foco volta ao botão que abriu a janela: sem isto, o mesmo Enter a reabriria.
+            event.preventDefault();
+            salvarComposicao();
+        });
+        document.getElementById('btn-abrir-gerenciador-de-composicoes').addEventListener('click', () => {
+            renderizarListaComposicoes();
+            abrirModal('modalGerenciarComposicoes');
+        });
+        document.getElementById('btn-fechar-gerenciar-composicoes').addEventListener('click', () => fecharModal('modalGerenciarComposicoes'));
+        document.getElementById('listaComposicoesModal').addEventListener('click', tratarAcaoDeComposicao);
         ['nomeProdutoAcabado', 'ambienteProdutoAcabado'].forEach(id => {
             document.getElementById(id).addEventListener('keydown', (event) => {
                 if (event.key === 'Enter') criarProdutoAcabado();
@@ -944,6 +1002,13 @@ window.addEventListener('beforeunload', (event) => {
             const addItemAction = target.closest('.btn-add-item-to-produto');
             if (addItemAction) {
                 abrirModalAdicionarItem(addItemAction.dataset.produtoId);
+                return;
+            }
+
+            // Ação: Salvar os itens do produto acabado como composição
+            const salvarComposicaoAction = target.closest('.btn-salvar-composicao');
+            if (salvarComposicaoAction) {
+                abrirModalSalvarComposicao(salvarComposicaoAction.dataset.produtoId);
                 return;
             }
 
@@ -1321,6 +1386,9 @@ window.addEventListener('beforeunload', (event) => {
             addButtonItemRow.innerHTML = `
                 <td colspan="13" style="text-align: center; padding: 10px; background-color: #f5f1e8;">
                     <button class="btn btn-success btn-sm btn-add-item-to-produto" data-produto-id="${produto.id}">➕ Adicionar Item a ${produto.nome}</button>
+                    ${(produto.itens || []).length > 0
+                        ? `<button class="btn btn-secondary btn-sm btn-salvar-composicao" type="button" data-produto-id="${produto.id}">Salvar como composição</button>`
+                        : ''}
                 </td>
             `;
             tabelaOrcamento.appendChild(addButtonItemRow);
@@ -1694,6 +1762,38 @@ window.addEventListener('beforeunload', (event) => {
         });
     }
 
+    // Único lugar que monta um item novo: a janela de peças e a composição gravam exatamente o mesmo formato.
+    function montarItemOrcamento(produtoBase, { quantidade, largura, altura, ambiente, observacoes = '' }, percentualComissao) {
+        const detalhesCalculados = calcularDetalhesItem(produtoBase, quantidade, largura, altura, percentualComissao);
+
+        return {
+            id: `item-${crypto.randomUUID()}`,
+            ambiente,
+            categoria: produtoBase.categoria || 'Não Especificada',
+            codigo: produtoBase.codigo,
+            descricao: produtoBase.descricao,
+            cor: produtoBase.cor || '-',
+            fornecedor: produtoBase.fornecedor || 'Não Informado',
+            quantidade, // A quantidade de peças/metros
+
+            // Para MetroQuadrado, salva largura e altura.
+            // Para MetroLinear, salva a alturaPadrão (largura do material) no campo 'altura'.
+            // Para Unidade, ambos são null.
+            largura: detalhesCalculados.larguraSalva,
+            altura: detalhesCalculados.alturaSalva,
+            unidadeMedida: produtoBase.unidadeMedida,
+            // Valores sem comissão (base) e com a comissão embutida; comissão e margem são derivadas.
+            precoUnitarioBase: detalhesCalculados.precoUnitarioBase,
+            precoTotalSemComissao: detalhesCalculados.precoTotalSemComissao,
+            precoUnitario: detalhesCalculados.precoUnitario,
+            precoTotal: detalhesCalculados.precoTotal,
+            custoReal: detalhesCalculados.custoReal,
+            quantidadeCompra: detalhesCalculados.quantidadeCompra,
+            precoCompraUnitario: produtoBase.precoCompra,
+            observacoes
+        };
+    }
+
     async function adicionarItemAoOrcamento({ continuar = false } = {}) {
         if (gravacaoDeItemEmAndamento) return;
         if (!garantirOrcamentoEditavel('adicionar itens')) return;
@@ -1718,43 +1818,13 @@ window.addEventListener('beforeunload', (event) => {
             return;
         }
 
-        // NOVA ABORDAGEM: Usa a função centralizada para obter todos os valores,
-        // com o percentual de comissão do próprio orçamento.
-        const detalhesCalculados = calcularDetalhesItem(
-            produtoBase,
+        const novoItem = montarItemOrcamento(produtoBase, {
             quantidade,
             largura,
-            altura, // Para Metro Linear, a altura é a largura do material
-            obterPercentualComissao(orcamento)
-        );
-
-        const novoItem = {
-            id: `item-${crypto.randomUUID()}`,
+            altura,
             ambiente: document.getElementById('ambiente').value.trim(),
-            categoria: produtoBase.categoria || 'Não Especificada',
-            codigo,
-            descricao: produtoBase.descricao,
-            cor: produtoBase.cor || '-',
-            fornecedor: produtoBase.fornecedor || 'Não Informado',
-            quantidade: quantidade, // A quantidade de peças/metros
-            
-            // CORREÇÃO DEFINITIVA: Garante que a largura e altura sejam salvas corretamente para cada tipo.
-            // Para MetroQuadrado, salva largura e altura.
-            // Para MetroLinear, salva a alturaPadrão (largura do material) no campo 'altura'.
-            // Para Unidade, ambos são null.
-            largura: detalhesCalculados.larguraSalva,
-            altura: detalhesCalculados.alturaSalva,
-            unidadeMedida: produtoBase.unidadeMedida,
-            // Valores sem comissão (base) e com a comissão embutida; comissão e margem são derivadas.
-            precoUnitarioBase: detalhesCalculados.precoUnitarioBase,
-            precoTotalSemComissao: detalhesCalculados.precoTotalSemComissao,
-            precoUnitario: detalhesCalculados.precoUnitario,
-            precoTotal: detalhesCalculados.precoTotal,
-            custoReal: detalhesCalculados.custoReal,
-            quantidadeCompra: detalhesCalculados.quantidadeCompra,
-            precoCompraUnitario: produtoBase.precoCompra,
             observacoes: document.getElementById('observacoesItem').value.trim()
-        };
+        }, obterPercentualComissao(orcamento));
 
         // PONTO DE DEPURAÇÃO 1: O que está sendo criado?
         console.log("DEBUG: Objeto 'novoItem' antes de salvar:", JSON.stringify(novoItem, null, 2));
@@ -1957,6 +2027,13 @@ window.addEventListener('beforeunload', (event) => {
 
         const orcamento = orcamentosSalvos[orcamentoAtualId];
         if (!orcamento) return;
+
+        const composicaoId = document.getElementById('composicaoProdutoAcabado').value;
+        if (composicaoId) {
+            // Com composição, nada é gravado agora: a cortina entra inteira quando as quantidades estiverem prontas.
+            abrirModalComposicao(composicaoId, { nome, ambiente, observacoes, observacoesCliente });
+            return;
+        }
         
         const novoProduto = {
             id: `prod-${crypto.randomUUID()}`,
@@ -1979,15 +2056,453 @@ window.addEventListener('beforeunload', (event) => {
         criacaoDeProdutoEmAndamento = false;
         if (!salvou) return;
         
-        // Limpar campos (a UI será atualizada pelo listener)
-        document.getElementById('nomeProdutoAcabado').value = '';
-        document.getElementById('ambienteProdutoAcabado').value = '';
-        document.getElementById('observacoesProdutoAcabado').value = '';
-        document.getElementById('observacoesClienteProdutoAcabado').value = '';
+        limparFormularioProdutoAcabado(); // A UI será atualizada pelo listener
 
         // O próximo passo é sempre lançar as peças: abre a janela direto no produto recém-criado.
         if (orcamentoAtualId === orcamentoId) abrirModalAdicionarItem(novoProduto.id);
     }
+
+    function limparFormularioProdutoAcabado() {
+        ['nomeProdutoAcabado', 'ambienteProdutoAcabado', 'observacoesProdutoAcabado', 'observacoesClienteProdutoAcabado', 'composicaoProdutoAcabado']
+            .forEach(id => { document.getElementById(id).value = ''; });
+        atualizarBotaoCriarProduto();
+    }
+
+    // --- INÍCIO: COMPOSIÇÕES SALVAS ---
+
+    function atualizarBotaoCriarProduto() {
+        document.getElementById('btn-criar-produto-acabado').textContent =
+            document.getElementById('composicaoProdutoAcabado').value ? 'Preencher Quantidades' : 'Criar Produto Acabado';
+    }
+
+    function atualizarSeletorComposicoes() {
+        const seletor = document.getElementById('composicaoProdutoAcabado');
+        const escolhida = seletor.value;
+        seletor.replaceChildren(
+            new Option('Nenhuma (lançar item por item)', ''),
+            ...composicoes.map(({ id, nome, itens }) => new Option(`${nome} (${(itens || []).length} itens)`, id))
+        );
+        seletor.value = composicoes.some(({ id }) => id === escolhida) ? escolhida : '';
+        document.getElementById('grupoComposicao').style.display = composicoes.length > 0 ? 'flex' : 'none';
+        atualizarBotaoCriarProduto();
+    }
+
+    function aplicarComposicaoEscolhida() {
+        const composicao = composicoes.find(({ id }) => id === document.getElementById('composicaoProdutoAcabado').value);
+        const campoNome = document.getElementById('nomeProdutoAcabado');
+        // O nome da composição é só uma sugestão: um nome digitado à mão nunca é trocado.
+        const nomeFoiSugerido = composicoes.some(({ nome }) => nome === campoNome.value);
+        if (!campoNome.value.trim() || nomeFoiSugerido) campoNome.value = composicao?.nome || '';
+        atualizarBotaoCriarProduto();
+        if (composicao) document.getElementById('ambienteProdutoAcabado').focus();
+    }
+
+    function abrirModalComposicao(composicaoId, dadosDoProduto) {
+        const composicao = composicoes.find(({ id }) => id === composicaoId);
+        if (!composicao) {
+            mostrarNotificacao('Esta composição não existe mais. Escolha outra ou lance item por item.');
+            return;
+        }
+
+        lancamentoDeComposicao = {
+            ...dadosDoProduto,
+            orcamentoId: orcamentoAtualId,
+            alterado: false,
+            // Persiana costuma ser uma peça por medida; nos demais itens a quantidade começa em branco.
+            linhas: criarLinhasDaComposicao(composicao, precos)
+                .map(linha => ({ ...linha, quantidade: quantidadeInicial(linha.produto), largura: '', altura: '' }))
+        };
+        document.getElementById('tituloComposicao').textContent = `${dadosDoProduto.nome} – ${dadosDoProduto.ambiente}`;
+        document.getElementById('avisoComposicao').textContent = '';
+        definirGravacaoDaComposicao(false);
+        renderizarLinhasDaComposicao();
+        abrirModal('modalComposicao');
+        focarProximoCampoVazio();
+    }
+
+    function quantidadeInicial(produto) {
+        return camposDaLinha(produto).length > 1 ? '1' : '';
+    }
+
+    function valoresDaLinha(linha) {
+        return {
+            produto: linha.produto,
+            quantidade: parseFloat(linha.quantidade),
+            largura: parseFloat(linha.largura) || 0,
+            altura: parseFloat(linha.altura) || 0
+        };
+    }
+
+    function calcularTotalDaLinha(linha) {
+        const { produto, quantidade, largura, altura } = valoresDaLinha(linha);
+        if (!produto || validarParametrosItem(produto, quantidade, largura, altura)) return null;
+        const orcamento = orcamentosSalvos[lancamentoDeComposicao.orcamentoId];
+        return calcularDetalhesItem(produto, quantidade, largura, altura, obterPercentualComissao(orcamento)).precoTotal;
+    }
+
+    function criarElemento(tag, className, texto = '') {
+        const elemento = document.createElement(tag);
+        elemento.className = className;
+        elemento.textContent = texto;
+        return elemento;
+    }
+
+    function criarCampoDaLinha(linha, indice, campo) {
+        const unidade = normalizarUnidadeMedida(linha.produto.unidadeMedida);
+        const rotulos = {
+            largura: 'Largura (m)',
+            altura: 'Altura (m)',
+            quantidade: { MetroLinear: 'Metros', MetroQuadrado: 'Peças' }[unidade] || 'Quantidade'
+        };
+        const grupo = criarElemento('label', 'campo-composicao', rotulos[campo]);
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = '0';
+        input.step = campo === 'quantidade' && unidade !== 'MetroLinear' ? '1' : '0.001';
+        input.inputMode = 'decimal';
+        input.value = linha[campo];
+        input.dataset.campo = campo;
+        input.setAttribute('aria-label', `${rotulos[campo]} do item ${indice + 1}, ${linha.produto.descricao}`);
+        grupo.appendChild(input);
+        return grupo;
+    }
+
+    function renderizarLinhasDaComposicao() {
+        const lista = document.getElementById('linhasComposicao');
+        lista.replaceChildren(...lancamentoDeComposicao.linhas.map((linha, indice) => {
+            const { produto } = linha;
+            const li = criarElemento('li', 'linha-composicao');
+            li.dataset.indice = indice;
+
+            const dados = criarElemento('div', 'dados-composicao');
+            if (produto && !linha.trocando) {
+                dados.append(
+                    criarElemento('strong', '', produto.descricao),
+                    criarElemento('small', '', [produto.codigo, produto.cor, produto.fornecedor].filter(texto => texto && texto !== '-').join(' · '))
+                );
+            } else {
+                const rotulo = criarElemento('label', '', produto
+                    ? `Trocar ${produto.descricao} por:`
+                    : `${linha.descricao || linha.codigo} (${linha.codigo}) não está mais ativo no catálogo. Trocar por:`);
+                const busca = document.createElement('input');
+                busca.id = `trocaComposicao-${indice}`;
+                busca.placeholder = 'Digite para buscar';
+                busca.autocomplete = 'off';
+                rotulo.htmlFor = busca.id;
+                dados.append(rotulo, busca);
+            }
+
+            const campos = criarElemento('div', 'campos-composicao');
+            campos.append(...camposDaLinha(produto).map(campo => criarCampoDaLinha(linha, indice, campo)));
+
+            const acoes = criarElemento('div', 'acoes-composicao');
+            const trocar = createButton(linha.trocando ? 'Manter' : 'Trocar', 'btn-secondary');
+            trocar.dataset.acao = 'trocar';
+            trocar.setAttribute('aria-label', `${trocar.textContent} o item ${indice + 1}, ${linha.descricao}`);
+            const tirar = createButton('Tirar', 'btn-danger');
+            tirar.dataset.acao = 'tirar';
+            tirar.setAttribute('aria-label', `Tirar o item ${indice + 1}, ${linha.descricao}, desta cortina`);
+            [trocar, tirar].forEach(botao => { botao.type = 'button'; });
+            acoes.append(...(produto ? [trocar, tirar] : [tirar]));
+
+            li.append(dados, campos, criarElemento('output', 'total-linha-composicao'), acoes);
+            return li;
+        }));
+
+        lancamentoDeComposicao.linhas.forEach((linha, indice) => {
+            if (linha.produto && !linha.trocando) return;
+            inicializarSelectInteligente(`trocaComposicao-${indice}`, { aoSelecionar: produto => trocarProdutoDaLinha(indice, produto) });
+        });
+        atualizarTotaisDaComposicao();
+    }
+
+    function atualizarTotaisDaComposicao() {
+        const totais = lancamentoDeComposicao.linhas.map(calcularTotalDaLinha);
+        document.querySelectorAll('#linhasComposicao .total-linha-composicao').forEach((saida, indice) => {
+            saida.textContent = totais[indice] === null ? '–' : formatarMoeda(totais[indice]);
+        });
+        const prontos = totais.filter(total => total !== null);
+        document.getElementById('totalComposicao').textContent =
+            `${prontos.length} de ${totais.length} itens prontos · ${formatarMoeda(prontos.reduce((soma, total) => soma + total, 0))}`;
+        document.getElementById('btn-lancar-composicao').disabled = totais.length === 0 || lancamentoDeComposicao.salvando;
+    }
+
+    function camposVisiveisDaComposicao() {
+        return [...document.querySelectorAll('#linhasComposicao input[data-campo]')];
+    }
+
+    function focarProximoCampoVazio(depoisDe = null) {
+        // Continua a partir do campo atual e só volta ao começo se algo ficou para trás. Com tudo
+        // preenchido, para no botão de lançar, para o usuário conferir o total antes de gravar.
+        const campos = camposVisiveisDaComposicao();
+        const inicio = campos.indexOf(depoisDe) + 1;
+        const destino = [...campos.slice(inicio), ...campos.slice(0, inicio)].find(campo => !campo.value)
+            || document.querySelector('#linhasComposicao input[id^="trocaComposicao-"]')
+            || document.getElementById('btn-lancar-composicao');
+        destino.focus();
+        if (destino instanceof HTMLInputElement) destino.select();
+    }
+
+    function linhaDoEvento(event) {
+        const elemento = event.target.closest('.linha-composicao');
+        const indice = Number(elemento?.dataset.indice);
+        return { elemento, indice, linha: elemento ? lancamentoDeComposicao?.linhas[indice] : null };
+    }
+
+    function atualizarMedidaDaLinha(event) {
+        const { elemento, linha } = linhaDoEvento(event);
+        const { campo } = event.target.dataset;
+        if (!linha || !campo) return;
+        linha[campo] = event.target.value;
+        lancamentoDeComposicao.alterado = true;
+        elemento.classList.remove('com-pendencia');
+        atualizarTotaisDaComposicao();
+    }
+
+    function tratarTeclaNaLinha(event) {
+        const { indice, linha } = linhaDoEvento(event);
+        if (!linha) return;
+        if (event.key === 'Enter' && event.target.dataset.campo) {
+            event.preventDefault();
+            focarProximoCampoVazio(event.target);
+        } else if (event.key === 'Escape' && linha.trocando) {
+            // Esc desiste só da troca; as quantidades já digitadas continuam na janela.
+            event.stopPropagation();
+            alternarTrocaDaLinha(indice);
+        }
+    }
+
+    function tratarCliqueNaLinha(event) {
+        const acao = event.target.closest('button[data-acao]')?.dataset.acao;
+        const { indice, linha } = linhaDoEvento(event);
+        if (!acao || !linha || lancamentoDeComposicao.salvando) return;
+        if (acao === 'trocar') {
+            alternarTrocaDaLinha(indice);
+            return;
+        }
+        lancamentoDeComposicao.linhas.splice(indice, 1);
+        lancamentoDeComposicao.alterado = true;
+        document.getElementById('avisoComposicao').textContent = '';
+        renderizarLinhasDaComposicao();
+        focarProximoCampoVazio();
+    }
+
+    function alternarTrocaDaLinha(indice) {
+        const linha = lancamentoDeComposicao.linhas[indice];
+        linha.trocando = !linha.trocando;
+        renderizarLinhasDaComposicao();
+        document.querySelector(linha.trocando
+            ? `#trocaComposicao-${indice}`
+            : `.linha-composicao[data-indice="${indice}"] [data-campo]`)?.focus();
+    }
+
+    function trocarProdutoDaLinha(indice, produto) {
+        const linha = lancamentoDeComposicao.linhas[indice];
+        const mesmaUnidade = linha.produto
+            && normalizarUnidadeMedida(linha.produto.unidadeMedida) === normalizarUnidadeMedida(produto.unidadeMedida);
+        // Trocar o tecido mantém a metragem; mudar de metro para peça ou m² recomeça a medida.
+        if (!mesmaUnidade) Object.assign(linha, { quantidade: quantidadeInicial(produto), largura: '', altura: '' });
+        Object.assign(linha, { produto, codigo: produto.codigo, descricao: produto.descricao, trocando: false });
+        lancamentoDeComposicao.alterado = true;
+        renderizarLinhasDaComposicao();
+        const campos = [...document.querySelectorAll(`.linha-composicao[data-indice="${indice}"] [data-campo]`)];
+        const campo = campos.find(item => !item.value) || campos[0];
+        campo.focus();
+        campo.select();
+    }
+
+    function fecharModalComposicao() {
+        // Durante a gravação a janela pode ser fechada: sem conexão, a espera não tem prazo para acabar.
+        const { alterado, salvando } = lancamentoDeComposicao || {};
+        if (alterado && !salvando && !confirm('Fechar sem lançar? As quantidades digitadas serão perdidas.')) return;
+        lancamentoDeComposicao = null;
+        fecharModal('modalComposicao');
+    }
+
+    function definirGravacaoDaComposicao(salvando) {
+        lancamentoDeComposicao.salvando = salvando;
+        const botao = document.getElementById('btn-lancar-composicao');
+        botao.disabled = salvando;
+        botao.textContent = salvando ? 'Lançando…' : 'Lançar Cortina';
+    }
+
+    async function lancarComposicao() {
+        const lancamento = lancamentoDeComposicao;
+        if (!lancamento || lancamento.salvando || lancamento.linhas.length === 0) return;
+        if (!garantirOrcamentoEditavel('criar produtos acabados')) return;
+        const orcamento = orcamentosSalvos[orcamentoAtualId];
+        const aviso = document.getElementById('avisoComposicao');
+        if (!orcamento || orcamentoAtualId !== lancamento.orcamentoId) {
+            aviso.textContent = 'O orçamento aberto mudou. Feche esta janela e comece de novo no orçamento certo.';
+            return;
+        }
+
+        const trocaAberta = lancamento.linhas.findIndex(({ trocando }) => trocando);
+        if (trocaAberta >= 0) {
+            // Lançar agora levaria o produto antigo, que o usuário estava justamente trocando.
+            aviso.textContent = `Escolha o novo produto do item ${trocaAberta + 1} ou clique em Manter.`;
+            document.getElementById(`trocaComposicao-${trocaAberta}`).focus();
+            return;
+        }
+
+        // O catálogo pode ter mudado em outro aparelho com a janela aberta: grava sempre o preço atual.
+        lancamento.linhas.forEach(linha => {
+            if (linha.produto) linha.produto = precos.find(p => p.codigo === linha.codigo && p.status === 'Ativo') || null;
+        });
+        renderizarLinhasDaComposicao();
+
+        const valores = lancamento.linhas.map(valoresDaLinha);
+        const pendencias = localizarPendencias(valores);
+        aviso.textContent = descreverPendencias(pendencias);
+        if (pendencias.length > 0) {
+            pendencias.forEach(({ indice }) => {
+                document.querySelector(`.linha-composicao[data-indice="${indice}"]`).classList.add('com-pendencia');
+            });
+            const [{ indice, campo }] = pendencias;
+            document.querySelector(campo === 'produto'
+                ? `#trocaComposicao-${indice}`
+                : `.linha-composicao[data-indice="${indice}"] [data-campo="${campo}"]`).focus();
+            return;
+        }
+
+        const { nome, ambiente, observacoes, observacoesCliente } = lancamento;
+        const percentualComissao = obterPercentualComissao(orcamento);
+        const novoProduto = {
+            id: `prod-${crypto.randomUUID()}`,
+            nome,
+            ambiente,
+            observacoes,
+            observacoesCliente,
+            itens: valores.map(({ produto, ...medidas }) => montarItemOrcamento(produto, { ...medidas, ambiente }, percentualComissao))
+        };
+        orcamento.produtosAcabados = [...(orcamento.produtosAcabados || []), novoProduto];
+        definirExpansaoItens(novoProduto.id, true);
+
+        definirGravacaoDaComposicao(true);
+        const salvou = await salvarOrcamentoAtual();
+        // A janela pode ter sido fechada, ou reaberta com outra cortina, enquanto esta era gravada.
+        const continuaNaTela = lancamentoDeComposicao === lancamento;
+        if (continuaNaTela) definirGravacaoDaComposicao(false);
+        if (!salvou) {
+            // Com a janela fechada, o aviso é o da própria gravação, que já foi mostrado.
+            if (continuaNaTela) aviso.textContent = 'A cortina não foi gravada. As quantidades continuam aqui: verifique a conexão e tente de novo.';
+            return;
+        }
+
+        if (continuaNaTela) {
+            lancamento.alterado = false;
+            fecharModalComposicao();
+        }
+        const formularioEDestaCortina = document.getElementById('nomeProdutoAcabado').value.trim() === nome
+            && document.getElementById('ambienteProdutoAcabado').value.trim() === ambiente;
+        if (formularioEDestaCortina) limparFormularioProdutoAcabado();
+        mostrarNotificacao(`${nome} – ${ambiente}: ${novoProduto.itens.length} itens lançados.`, 'sucesso');
+    }
+
+    function abrirModalSalvarComposicao(produtoAcabadoId) {
+        const produto = (obterOrcamentoAtual()?.produtosAcabados || []).find(({ id }) => id === produtoAcabadoId);
+        if (!produto) return;
+        if (!composicoesCarregadas) {
+            mostrarNotificacao('As composições salvas não foram carregadas. Verifique a conexão, recarregue a página e tente de novo.');
+            return;
+        }
+        itensParaComposicao = produto.itens || [];
+        document.getElementById('nomeComposicao').value = produto.nome;
+        document.getElementById('itensSalvarComposicao').replaceChildren(
+            ...itensParaComposicao.map(({ codigo, descricao }) => criarElemento('li', '', `${codigo} – ${descricao}`))
+        );
+        atualizarAvisoDeSubstituicao();
+        abrirModal('modalSalvarComposicao');
+    }
+
+    function atualizarAvisoDeSubstituicao() {
+        const existente = encontrarComposicaoPorNome(composicoes, document.getElementById('nomeComposicao').value);
+        document.getElementById('avisoSalvarComposicao').textContent = existente
+            ? `Já existe a composição "${existente.nome}", com ${(existente.itens || []).length} itens. Salvar vai trocar os itens dela pelos desta cortina.`
+            : '';
+        document.getElementById('btn-salvar-composicao').textContent = existente ? 'Substituir Composição' : 'Salvar Composição';
+    }
+
+    async function salvarComposicao() {
+        const botao = document.getElementById('btn-salvar-composicao');
+        if (botao.disabled) return;
+        const { composicao, erro } = montarComposicao(document.getElementById('nomeComposicao').value, itensParaComposicao);
+        if (erro) {
+            document.getElementById('avisoSalvarComposicao').textContent = erro;
+            return;
+        }
+
+        const existente = encontrarComposicaoPorNome(composicoes, composicao.nome);
+        botao.disabled = true;
+        try {
+            if (existente) await setDoc(doc(db, 'composicoes', existente.id), composicao);
+            else await addDoc(collection(db, 'composicoes'), composicao);
+            fecharModal('modalSalvarComposicao');
+            mostrarNotificacao(`Composição "${composicao.nome}" ${existente ? 'atualizada' : 'salva'} com ${composicao.itens.length} itens.`, 'sucesso');
+        } catch (error) {
+            console.error('Erro ao salvar composição:', error);
+            document.getElementById('avisoSalvarComposicao').textContent = 'Não foi possível salvar a composição. Verifique a conexão e tente de novo.';
+        } finally {
+            botao.disabled = false;
+        }
+    }
+
+    function renderizarListaComposicoes() {
+        const lista = document.getElementById('listaComposicoesModal');
+        if (composicoes.length === 0) {
+            lista.replaceChildren(criarElemento('li', '', composicoesCarregadas
+                ? 'Nenhuma composição salva. Lance uma cortina e use "Salvar como composição" na lista de itens.'
+                : 'Não foi possível carregar as composições. Verifique a conexão e recarregue a página.'));
+            return;
+        }
+        lista.replaceChildren(...composicoes.map(({ id, nome, itens }) => {
+            const li = criarElemento('li', 'composicao-salva');
+            li.dataset.id = id;
+            const campo = document.createElement('input');
+            campo.type = 'text';
+            campo.value = nome;
+            campo.setAttribute('aria-label', `Nome da composição ${nome}`);
+            const acoes = criarElemento('div', 'management-actions');
+            const renomear = createButton('Salvar nome', 'btn-secondary');
+            renomear.dataset.acao = 'renomear';
+            const excluir = createButton('Excluir', 'btn-danger');
+            excluir.dataset.acao = 'excluir';
+            acoes.append(renomear, excluir);
+            li.append(campo, acoes, criarElemento('small', '', (itens || []).map(({ descricao, codigo }) => descricao || codigo).join(' · ')));
+            return li;
+        }));
+    }
+
+    async function tratarAcaoDeComposicao(event) {
+        const botao = event.target.closest('button[data-acao]');
+        const linha = botao?.closest('.composicao-salva');
+        const composicao = composicoes.find(({ id }) => id === linha?.dataset.id);
+        if (!composicao) return;
+
+        const { id, ...dados } = composicao;
+        try {
+            if (botao.dataset.acao === 'excluir') {
+                if (!confirm(`Excluir a composição "${composicao.nome}"? Os orçamentos já lançados não mudam.`)) return;
+                await deleteDoc(doc(db, 'composicoes', id));
+                mostrarNotificacao(`Composição "${composicao.nome}" excluída.`, 'sucesso');
+                return;
+            }
+            const novoNome = linha.querySelector('input').value;
+            const { composicao: renomeada, erro } = montarComposicao(novoNome, dados.itens);
+            const outra = encontrarComposicaoPorNome(composicoes.filter(item => item.id !== id), novoNome);
+            if (erro || outra) {
+                mostrarNotificacao(erro || `Já existe a composição "${outra.nome}". Escolha outro nome.`);
+                return;
+            }
+            await setDoc(doc(db, 'composicoes', id), renomeada);
+            mostrarNotificacao(`Composição renomeada para "${renomeada.nome}".`, 'sucesso');
+        } catch (error) {
+            console.error('Erro ao alterar composição:', error);
+            mostrarNotificacao('Não foi possível alterar a composição. Verifique a conexão e tente de novo.');
+        }
+    }
+
+    // --- FIM: COMPOSIÇÕES SALVAS ---
 
     function abrirModalEdicaoProdutoAcabado(produtoAcabadoId) {
         const orcamento = orcamentosSalvos[orcamentoAtualId];
@@ -2716,6 +3231,19 @@ window.addEventListener('beforeunload', (event) => {
 
     async function exportarDados() {
         atualizarStatusSincronizacao('Preparando backup…', 'loading');
+        let composicoesColetadas;
+        try {
+            // Lidas na hora, e não da tela: se a assinatura das composições falhou, a lista em memória está
+            // vazia e o arquivo sairia incompleto sem ninguém perceber.
+            const snapshot = await getDocs(collection(db, 'composicoes'));
+            composicoesColetadas = snapshot.docs.map(documento => ({ id: documento.id, ...documento.data() }));
+        } catch (error) {
+            console.error('Falha ao coletar composições para o backup:', error);
+            atualizarStatusSincronizacao('Falha ao preparar backup', 'error');
+            mostrarNotificacao(`Não foi possível gerar o backup: falha ao ler as composições (${error.message}). Nenhum arquivo foi gerado.`, 'erro');
+            return;
+        }
+
         let pagamentosColetados;
         try {
             pagamentosColetados = await coletarPagamentosParaBackup();
@@ -2730,7 +3258,8 @@ window.addEventListener('beforeunload', (event) => {
 
         let data;
         try {
-            data = montarDadosBackup(pagamentosColetados);
+            // composicoes é uma chave opcional da versão 2: arquivos anteriores não a trazem e continuam válidos.
+            data = { ...montarDadosBackup(pagamentosColetados), composicoes: composicoesColetadas };
         } catch (error) {
             // Falha de INTEGRIDADE da cadeia financeira: distinta da falha de leitura acima, mas o
             // resultado é o mesmo — nenhum arquivo, e a mensagem aponta exatamente qual lançamento
@@ -2766,7 +3295,7 @@ window.addEventListener('beforeunload', (event) => {
 
         try {
             const importedData = JSON.parse(await file.text());
-            const colecoesArray = ['precos', 'fornecedores', 'categorias', 'unidadesDeMedida'];
+            const colecoesArray = ['precos', 'fornecedores', 'categorias', 'unidadesDeMedida', 'composicoes'];
             // Contrato de `pagamentos`: campo AUSENTE é backup legado (fluxo antigo, sem pagamentos);
             // um ARRAY (vazio ou não) é o único formato aceito quando presente. Qualquer outra coisa —
             // objeto, string, número, `null` — é backup malformado e não deve ser tratado como "sem
@@ -5478,13 +6007,24 @@ window.addEventListener('beforeunload', (event) => {
         // A aba fica bloqueada até o orçamento novo abrir. Antes, a tela continuava no orçamento anterior
         // e o nome do cliente novo era gravado por cima do cliente antigo.
         const abaLancamento = document.getElementById('tab2');
+        const botao = document.getElementById('btn-novo-orcamento');
+        const conteudoOriginal = [...botao.childNodes];
         abaLancamento.inert = true;
+        abaLancamento.setAttribute('aria-busy', 'true');
+        // Numa conexão lenta a espera pode ser longa: sem o aviso, a tela bloqueada parece travada.
+        botao.replaceChildren('Criando orçamento…');
+        atualizarStatusSincronizacao('Criando orçamento…', 'carregando');
         let criado = false;
         try {
             criado = await gravarNovoOrcamento();
         } finally {
+            botao.replaceChildren(...conteudoOriginal);
+            abaLancamento.removeAttribute('aria-busy');
             abaLancamento.inert = false;
         }
+        if (!criado) atualizarStatusSincronizacao('O orçamento não foi criado', 'erro');
+        else if (orcamentosComAlteracoesPendentes.size > 0) atualizarStatusSincronizacao('Alterações não salvas', 'carregando');
+        else atualizarStatusSincronizacao('Dados sincronizados', 'ok');
         document.getElementById(criado ? 'nomeCliente' : 'btn-novo-orcamento').focus();
     }
 

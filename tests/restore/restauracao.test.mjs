@@ -99,6 +99,10 @@ function montarBackup() {
         fornecedores: [{ id: 'fornecedor-1', nome: 'Fornecedor A', status: 'Ativo' }],
         categorias: [{ id: 'categoria-1', nome: 'Acessórios', status: 'Ativo' }],
         unidadesDeMedida: [{ id: 'unidade-1', nome: 'Unidade', status: 'Ativo' }],
+        composicoes: [{
+            id: 'composicao-1', nome: 'Wave com forro', atualizadoEm: '2026-09-19T12:00:00.000Z',
+            itens: [{ codigo: 'P1', descricao: 'Trilho' }, { codigo: 'P1', descricao: 'Trilho' }]
+        }],
         orcamentosSalvos: {
             'ORC-10': { ...criarOrcamento('ORC-10', 'Cliente Em Negociação'), firestoreId: 'ORC-10' },
             'ORC-11': { ...pedidoAtivo, firestoreId: 'ORC-11' },
@@ -129,8 +133,8 @@ function montarBackup() {
     };
 }
 
-// 4 catálogos + 3 orçamentos + 3 pagamentos + 5 eventos.
-const TOTAL_DOCUMENTOS = 15;
+// 4 catálogos + 1 composição + 3 orçamentos + 3 pagamentos + 5 eventos.
+const TOTAL_DOCUMENTOS = 16;
 
 function salvarBackup(backup, nome = 'filippini_backup_teste.json') {
     const caminho = join(PASTA, nome);
@@ -144,7 +148,7 @@ function rodar(...argumentos) {
 }
 
 async function contarDocumentos() {
-    const colecoes = ['precos', 'fornecedores', 'categorias', 'unidadesDeMedida', 'orcamentos', 'contadores'];
+    const colecoes = ['precos', 'fornecedores', 'categorias', 'unidadesDeMedida', 'composicoes', 'orcamentos', 'contadores'];
     let total = 0;
     for (const colecao of colecoes) total += (await db.collection(colecao).get()).size;
     total += (await db.collectionGroup('pagamentos').get()).size;
@@ -182,6 +186,8 @@ test('--apply restaura o backup completo preservando IDs, autores, datas, versõ
     // Catálogo: o id vira o ID do documento e não é gravado como campo.
     const { id: _idPreco, ...preco } = backup.precos[0];
     assert.deepEqual((await db.doc('precos/produto-1').get()).data(), preco);
+    const { id: _idComposicao, ...composicao } = backup.composicoes[0];
+    assert.deepEqual((await db.doc('composicoes/composicao-1').get()).data(), composicao);
 
     // Orçamentos: gravados sem o artefato firestoreId.
     for (const id of ['ORC-10', 'ORC-11', 'ORC-12']) {
@@ -213,6 +219,18 @@ test('--apply restaura o backup completo preservando IDs, autores, datas, versõ
     const rest = await fetch(`http://${HOST}/v1/projects/${PROJETO}/databases/(default)/documents/orcamentos/ORC-11/pagamentos/pag-reembolso`,
         { headers: { Authorization: 'Bearer owner' } }).then(resposta => resposta.json());
     assert.equal(rest.fields.valorCentavos.integerValue, '10000');
+});
+
+test('backup anterior às composições continua válido; formato errado é recusado sem gravar', async () => {
+    const { composicoes: _composicoes, ...antigo } = montarBackup();
+    const anterior = rodar(salvarBackup(antigo), '--project', PROJETO);
+    assert.equal(anterior.codigo, 0, anterior.saida + anterior.erro);
+    assert.match(anterior.saida, new RegExp(`CREATE: ${TOTAL_DOCUMENTOS - 1}`));
+
+    const invalido = rodar(salvarBackup({ ...antigo, composicoes: { nome: 'Wave' } }), '--project', PROJETO, '--apply');
+    assert.notEqual(invalido.codigo, 0);
+    assert.match(invalido.saida + invalido.erro, /composicoes precisa ser um array/);
+    assert.equal(await contarDocumentos(), 0);
 });
 
 test('segunda execução é idempotente: tudo SKIP e zero gravações', async () => {
