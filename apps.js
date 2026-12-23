@@ -42,6 +42,14 @@ import {
     produtoCorrespondeABusca
 } from './quote-entry-domain.js';
 import {
+    descreverBloqueioDeEnvio,
+    gerarLinkDeEnvio,
+    montarMensagemDoCliente,
+    montarProposta,
+    nomearArquivoDaProposta
+} from './proposal-domain.js';
+import { desenharProposta } from './proposal-pdf.js';
+import {
     camposDaLinha,
     criarLinhasDaComposicao,
     descreverPendencias,
@@ -365,6 +373,14 @@ function atualizarInterfacePedido() {
                 : !possuiItens
                     ? 'O pedido não possui itens para este relatório.'
                     : '';
+    });
+
+    const bloqueioDeEnvio = descreverBloqueioDeEnvio(orcamento);
+    ['btn-enviar-cliente', 'btn-enviar-proposta'].forEach(id => {
+        const botao = document.getElementById(id);
+        if (!botao) return;
+        botao.disabled = Boolean(bloqueioDeEnvio);
+        botao.title = bloqueioDeEnvio;
     });
 
     const idsBloqueados = [
@@ -1119,6 +1135,14 @@ window.addEventListener('beforeunload', (event) => {
 
         // Aba 3: Proposta
         document.getElementById('btn-imprimir-proposta').addEventListener('click', imprimirPropostaComNomeDinamico);
+        ['btn-enviar-cliente', 'btn-enviar-proposta'].forEach(id => {
+            document.getElementById(id).addEventListener('click', abrirEnvioAoCliente);
+        });
+        document.getElementById('btn-fechar-enviar-cliente').addEventListener('click', fecharEnvioAoCliente);
+        document.getElementById('mensagemCliente').addEventListener('input', atualizarLinkDeEnvio);
+        document.getElementById('btn-compartilhar-pdf').addEventListener('click', compartilharPdfDoEnvio);
+        document.getElementById('btn-baixar-pdf').addEventListener('click', baixarPdfDoEnvio);
+        document.getElementById('btn-tentar-pdf').addEventListener('click', () => prepararPdfDoEnvio(envioAtual));
         document.getElementById('btn-imprimir-instrucoes-ao-instalador').addEventListener('click', imprimirInstrucoesInstalador);
         // Listeners para os campos de dados comerciais
         document.getElementById('condicaoPagamento').addEventListener('change', (e) => atualizarInfoComercial('condicaoPagamento', e.target.value));
@@ -2996,6 +3020,149 @@ window.addEventListener('beforeunload', (event) => {
 
         window.print();
     }
+
+    // --- INÍCIO: ENVIAR AO CLIENTE (WhatsApp e PDF) ---
+    // A mensagem segue pelo link oficial do WhatsApp (wa.me) e quem envia é sempre a pessoa. O link não
+    // aceita anexo, por isso o PDF é um segundo passo: menu Compartilhar do aparelho ou download.
+
+    // Carregadas só quando alguém vai enviar. O integrity recusa um arquivo diferente do conferido.
+    const BIBLIOTECAS_DO_PDF = [
+        {
+            src: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/4.2.1/jspdf.umd.min.js',
+            integrity: 'sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3'
+        },
+        {
+            src: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/5.0.9/jspdf.plugin.autotable.min.js',
+            integrity: 'sha384-A77YsHWitrPuAj8E0AuB033EXzymUxIajnWKPzrrzqFoYYSCEpFennDUjMG2R1L3'
+        }
+    ];
+    let geradorDePdf = null;
+    let envioAtual = null; // { proposta, celular, arquivo } da janela aberta
+
+    function carregarBiblioteca({ src, integrity }) {
+        return new Promise((resolver, rejeitar) => {
+            const script = document.createElement('script');
+            script.src = src;
+            script.integrity = integrity;
+            script.crossOrigin = 'anonymous';
+            script.onload = resolver;
+            script.onerror = () => {
+                script.remove();
+                rejeitar(new Error(`Falha ao carregar ${src}`));
+            };
+            document.head.appendChild(script);
+        });
+    }
+
+    function carregarGeradorDePdf() {
+        geradorDePdf ??= (async () => {
+            for (const biblioteca of BIBLIOTECAS_DO_PDF) await carregarBiblioteca(biblioteca);
+            const resposta = await fetch('WhatsApp Image 2025-09-17 at 16.56.26.jpeg');
+            if (!resposta.ok) throw new Error('Falha ao carregar o logotipo');
+            return { jsPDF: window.jspdf.jsPDF, logo: new Uint8Array(await resposta.arrayBuffer()) };
+        })().catch(error => {
+            geradorDePdf = null; // A próxima tentativa carrega de novo.
+            throw error;
+        });
+        return geradorDePdf;
+    }
+
+    function abrirEnvioAoCliente() {
+        const orcamento = obterOrcamentoAtual();
+        const bloqueio = descreverBloqueioDeEnvio(orcamento);
+        if (bloqueio) {
+            mostrarNotificacao(bloqueio, 'erro');
+            return;
+        }
+
+        // Mesmo formato escolhido na aba Proposta Cliente.
+        const proposta = montarProposta(orcamento, {
+            id: orcamentoAtualId,
+            detalhada: document.getElementById('modoProposta').value === 'detalhada',
+            mostrarValoresItens: document.getElementById('mostrarValoresItens').checked
+        });
+        const celular = orcamento.infoGerais?.celularCliente || '';
+        envioAtual = { proposta, celular, arquivo: null };
+
+        document.getElementById('destinatarioEnvio').textContent = gerarLinkWhatsApp(celular)
+            ? `Para ${proposta.cliente || 'o cliente'}, ${formatarCelular(celular)}.`
+            : `${proposta.cliente || 'Cliente'} sem celular cadastrado: o WhatsApp vai pedir para escolher o contato.`;
+        document.getElementById('mensagemCliente').value = montarMensagemDoCliente(proposta);
+        atualizarLinkDeEnvio();
+        abrirModal('modalEnviarCliente');
+        // No link, e não no texto, para o teclado do celular não cobrir a janela.
+        document.getElementById('btn-abrir-whatsapp-cliente').focus();
+        prepararPdfDoEnvio(envioAtual);
+    }
+
+    function fecharEnvioAoCliente() {
+        envioAtual = null;
+        fecharModal('modalEnviarCliente');
+    }
+
+    function atualizarLinkDeEnvio() {
+        if (!envioAtual) return;
+        const link = document.getElementById('btn-abrir-whatsapp-cliente');
+        link.href = gerarLinkDeEnvio(envioAtual.celular, document.getElementById('mensagemCliente').value.trim());
+        link.removeAttribute('aria-disabled');
+    }
+
+    async function prepararPdfDoEnvio(envio) {
+        if (!envio) return;
+        const status = document.getElementById('statusPdfCliente');
+        const compartilhar = document.getElementById('btn-compartilhar-pdf');
+        const baixar = document.getElementById('btn-baixar-pdf');
+        const tentar = document.getElementById('btn-tentar-pdf');
+        status.textContent = 'Preparando o PDF…';
+        compartilhar.hidden = true;
+        baixar.disabled = true;
+        tentar.hidden = true;
+
+        try {
+            const { jsPDF, logo } = await carregarGeradorDePdf();
+            if (envio !== envioAtual) return; // A janela foi fechada ou reaberta para outro orçamento.
+            const documento = desenharProposta(new jsPDF({ unit: 'mm', format: 'a4', compress: true }), envio.proposta, { logo });
+            envio.arquivo = new File([documento.output('blob')], nomearArquivoDaProposta(envio.proposta), { type: 'application/pdf' });
+            // O arquivo fica pronto antes do toque: o navegador só abre o menu Compartilhar na hora do clique.
+            const podeCompartilhar = Boolean(navigator.canShare?.({ files: [envio.arquivo] }));
+            compartilhar.hidden = !podeCompartilhar;
+            baixar.disabled = false;
+            const paginas = documento.getNumberOfPages();
+            status.textContent = `PDF pronto (${paginas} ${paginas === 1 ? 'página' : 'páginas'}). Ele não vai junto com a mensagem: `
+                + (podeCompartilhar ? 'compartilhe e escolha o contato, ou baixe e anexe na conversa.' : 'baixe e anexe na conversa.');
+        } catch (error) {
+            console.error('Erro ao gerar o PDF da proposta:', error);
+            if (envio !== envioAtual) return;
+            status.textContent = 'Não foi possível preparar o PDF. Verifique a internet. A mensagem pode ser enviada mesmo assim.';
+            tentar.hidden = false;
+        }
+    }
+
+    async function compartilharPdfDoEnvio() {
+        const arquivo = envioAtual?.arquivo;
+        if (!arquivo) return;
+        try {
+            await navigator.share({ files: [arquivo], title: arquivo.name });
+        } catch (error) {
+            if (error.name === 'AbortError') return; // A pessoa fechou o menu sem escolher.
+            console.error('Erro ao compartilhar o PDF:', error);
+            mostrarNotificacao('Não foi possível abrir o menu Compartilhar. Use "Baixar PDF" e anexe na conversa.', 'erro');
+        }
+    }
+
+    function baixarPdfDoEnvio() {
+        const arquivo = envioAtual?.arquivo;
+        if (!arquivo) return;
+        const url = URL.createObjectURL(arquivo);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = arquivo.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+    // --- FIM: ENVIAR AO CLIENTE ---
 
     function imprimirInstrucoesInstaladorLegado() {
         const orcamentoFinalDiv = document.getElementById('orcamentoFinal');
@@ -5171,7 +5338,7 @@ window.addEventListener('beforeunload', (event) => {
 
             if (event.key !== 'Tab') return;
             const elementosFocaveis = [...modal.querySelectorAll(
-                'button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+                'button:not(:disabled), a[href], input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
             )].filter(elemento => elemento.offsetParent !== null);
 
             if (elementosFocaveis.length === 0) {

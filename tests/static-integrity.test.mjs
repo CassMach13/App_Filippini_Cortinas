@@ -50,8 +50,8 @@ test('abas, modais e ordenação usam controles semânticos', () => {
     assert.equal((html.match(/role=["']tabpanel["']/g) || []).length, 6);
     // Dezessete modais: recebimento/reembolso/edição e cancelamento de lançamento (Etapa 4B2A) e os
     // três das composições (salvar, lançar e gerenciar).
-    assert.equal((html.match(/class=["']modal["'][^>]+role=["']dialog["']/g) || []).length, 17);
-    assert.equal((html.match(/class=["']close-button["']/g) || []).length, 17);
+    assert.equal((html.match(/class=["']modal["'][^>]+role=["']dialog["']/g) || []).length, 18);
+    assert.equal((html.match(/class=["']close-button["']/g) || []).length, 18);
     assert.doesNotMatch(html, /<span[^>]+class=["']close-button["']/i);
     assert.equal((html.match(/class=["']sort-button["']/g) || []).length, 10);
 });
@@ -149,7 +149,7 @@ test('contatos usam campo de telefone e links de WhatsApp seguros', () => {
     });
 
     const linksWhatsApp = [...html.matchAll(/<a\b[^>]*class=["'][^"']*btn-whatsapp[^"']*["'][^>]*>/g)].map(match => match[0]);
-    assert.equal(linksWhatsApp.length, 2);
+    assert.equal(linksWhatsApp.length, 3);
     linksWhatsApp.forEach(link => {
         assert.match(link, /target=["']_blank["']/);
         assert.match(link, /rel=["']noopener noreferrer["']/);
