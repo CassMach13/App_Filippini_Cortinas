@@ -93,6 +93,24 @@ function agruparPorCortina(orcamento, comInstrucoes) {
         .map(({ titulo, itens, instrucoes }) => ({ titulo, itens, instrucoes }));
 }
 
+export function obterContatosDoPedido(orcamento) {
+    // Para os papéis do pedido (fornecedor e retirada). Nome e endereço podem ser corrigidos depois da venda:
+    // vale o que está na tela, inclusive quando o campo foi apagado, para um endereço antigo não voltar sem
+    // aviso. O que foi gravado na confirmação só serve a documentos em que o campo não existe.
+    const info = orcamento?.infoGerais || {};
+    const pedido = orcamento?.pedido || {};
+    return {
+        cliente: {
+            nome: limparTexto(info.nomeCliente ?? pedido.cliente?.nome),
+            endereco: limparTexto(info.enderecoCliente ?? pedido.cliente?.endereco)
+        },
+        costureira: {
+            nome: limparTexto(info.nomeCostureira ?? pedido.costureira?.nome),
+            enderecoEntrega: limparTexto(info.enderecoCostureira ?? pedido.costureira?.enderecoEntrega)
+        }
+    };
+}
+
 export function montarServico(orcamento, tipo, { id } = {}) {
     const { campoNome, campoCelular } = SERVICOS[tipo];
     const info = orcamento.infoGerais || {};

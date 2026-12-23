@@ -8,7 +8,8 @@ import {
     descreverMedida,
     montarMensagemDoServico,
     montarServico,
-    nomearArquivoDoServico
+    nomearArquivoDoServico,
+    obterContatosDoPedido
 } from '../work-order-domain.js';
 
 function criarItem(dados = {}) {
@@ -108,6 +109,30 @@ test('correções feitas depois da venda valem; o gravado na confirmação só c
     const instalador = montarServico(pedido, 'instalador');
     assert.deepEqual([instalador.nome, instalador.celular, instalador.endereco], ['Pedro', '5511900001111', 'Rua Corrigida, 9']);
     assert.equal(montarServico(pedido, 'costureira').endereco, 'Rua da Costura, 2');
+});
+
+test('papéis do pedido usam o nome e o endereço atuais, e um endereço apagado não volta ao antigo', () => {
+    const pedido = criarPedido();
+    const naVenda = {
+        cliente: { nome: pedido.pedido.cliente.nome, endereco: pedido.pedido.cliente.endereco },
+        costureira: { nome: 'Maria', enderecoEntrega: 'Rua da Costura, 2' }
+    };
+    assert.ok(naVenda.cliente.nome && naVenda.cliente.endereco);
+    assert.deepEqual(obterContatosDoPedido(pedido), naVenda);
+
+    const corrigido = { ...pedido, infoGerais: { ...pedido.infoGerais, nomeCliente: 'Ana Souza', enderecoCliente: ' Rua Corrigida,  9 ', nomeCostureira: 'Joana', enderecoCostureira: 'Rua Nova, 5' } };
+    assert.deepEqual(obterContatosDoPedido(corrigido), {
+        cliente: { nome: 'Ana Souza', endereco: 'Rua Corrigida, 9' },
+        costureira: { nome: 'Joana', enderecoEntrega: 'Rua Nova, 5' }
+    });
+
+    const apagado = { ...pedido, infoGerais: { ...pedido.infoGerais, enderecoCliente: '', nomeCostureira: 'Joana', enderecoCostureira: '' } };
+    assert.equal(obterContatosDoPedido(apagado).cliente.endereco, '');
+    assert.deepEqual(obterContatosDoPedido(apagado).costureira, { nome: 'Joana', enderecoEntrega: '' });
+
+    // Documento sem os campos: vale o que foi gravado na confirmação.
+    assert.deepEqual(obterContatosDoPedido({ ...pedido, infoGerais: {} }), naVenda);
+    assert.deepEqual(obterContatosDoPedido(null), { cliente: { nome: '', endereco: '' }, costureira: { nome: '', enderecoEntrega: '' } });
 });
 
 test('itens vêm do pedido confirmado, e peça em outro ambiente é identificada', () => {
