@@ -179,7 +179,8 @@ export function calcularDetalhesItem(produtoBase, quantidade, largura, altura, p
     }
 
     // Preço-base sem comissão e sem arredondamento; os valores com comissão derivam dele.
-    const precoUnitarioBase = calcularPrecoFinal(precoCompra, produtoBase?.markup);
+    // Um item já orçado traz a própria base; o produto do cadastro a forma com compra × markup.
+    const precoUnitarioBase = produtoBase?.precoUnitarioBase ?? calcularPrecoFinal(precoCompra, produtoBase?.markup);
     const precoTotalSemComissao = calcularPrecoTotalSemComissao(precoUnitarioBase, quantidadeCompra);
     const { precoUnitario, precoTotal } = aplicarComissaoAoItem(
         { precoUnitarioBase, precoTotalSemComissao },

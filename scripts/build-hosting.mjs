@@ -18,6 +18,7 @@ const filesToPublish = [
     'contact-domain.js',
     'followup-domain.js',
     'quote-entry-domain.js',
+    'quote-prices-domain.js',
     'compositions-domain.js',
     'proposal-domain.js',
     'work-order-domain.js',

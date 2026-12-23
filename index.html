@@ -435,6 +435,64 @@
             font-weight: 700;
         }
 
+        .checkbox-inline.marcar-todos-precos {
+            margin-top: 16px;
+        }
+
+        .marcar-todos-precos[hidden] {
+            display: none;
+        }
+
+        .itens-precos {
+            max-height: 45vh;
+            margin: 12px 0;
+            padding: 0;
+            overflow-y: auto;
+            list-style: none;
+        }
+
+        .linha-preco {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 16px;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 0;
+            border-bottom: 1px solid #E5E5E5;
+        }
+
+        .item-preco {
+            display: flex;
+            flex: 1 1 260px;
+            gap: 10px;
+            align-items: center;
+            min-width: 0;
+            margin: 0;
+            cursor: pointer;
+        }
+
+        .item-preco input {
+            flex: none;
+            width: 20px;
+            height: 20px;
+        }
+
+        .valores-preco {
+            display: flex;
+            flex-direction: column;
+            margin-left: auto;
+            text-align: right;
+        }
+
+        .sem-preco-atual {
+            margin: 12px 0;
+        }
+
+        .sem-preco-atual ul {
+            margin: 6px 0 0;
+            padding-left: 20px;
+        }
+
         .composicao-salva {
             display: grid;
             grid-template-columns: minmax(0, 1fr) auto;
@@ -2511,6 +2569,7 @@
                 <div class="section-title">Itens do Orçamento</div>
                 <div class="table-toolbar">
                     <button id="btn-adicionar-item-avulso" class="btn btn-secondary" type="button"><span aria-hidden="true">➕</span> Adicionar Item Avulso</button>
+                    <button id="btn-atualizar-precos" class="btn btn-secondary" type="button">Atualizar Preços</button>
                     <button id="btn-limpar-itens-do-orcamento" class="btn btn-danger" type="button">Limpar Itens do Orçamento</button>
                 </div>
                 <table>
@@ -2928,6 +2987,28 @@
                         <button id="btn-baixar-pdf" class="btn btn-secondary" type="button" disabled>Baixar PDF</button>
                         <button id="btn-tentar-pdf" class="btn btn-secondary" type="button" hidden>Tentar de novo</button>
                     </section>
+                </div>
+            </div>
+
+            <div id="modalAtualizarPrecos" class="modal" role="dialog" aria-modal="true">
+                <div class="modal-content" style="max-width: 800px;">
+                    <button id="btn-fechar-atualizar-precos" class="close-button" type="button" aria-label="Fechar janela">&times;</button>
+                    <h2>Atualizar Preços</h2>
+                    <p id="resumoAtualizarPrecos" role="status"></p>
+                    <label id="grupoMarcarTodosPrecos" class="checkbox-inline marcar-todos-precos">
+                        <input type="checkbox" id="marcarTodosPrecos"> Marcar todos
+                    </label>
+                    <ul id="itensAtualizarPrecos" class="itens-precos"></ul>
+                    <div id="semPrecoAtualizarPrecos" class="sem-preco-atual">
+                        <strong>Ficam com o preço orçado:</strong>
+                        <ul id="itensSemPrecoAtual"></ul>
+                    </div>
+                    <p id="totalAtualizarPrecos" class="total-composicao"></p>
+                    <p id="avisoAtualizarPrecos" class="aviso-composicao" role="alert"></p>
+                    <div style="text-align: right; margin-top: 20px;">
+                        <button id="btn-cancelar-atualizar-precos" class="btn btn-secondary" type="button">Manter Preços</button>
+                        <button id="btn-aplicar-precos" class="btn btn-primary" type="button">Atualizar</button>
+                    </div>
                 </div>
             </div>
 

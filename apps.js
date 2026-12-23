@@ -42,6 +42,17 @@ import {
     produtoCorrespondeABusca
 } from './quote-entry-domain.js';
 import {
+    SITUACAO_PRECO,
+    atualizarPrecosDoOrcamento,
+    calcularTotalComPrecosAtuais,
+    compararItemComCadastro,
+    compararOrcamentoComCadastro,
+    criarProdutoOrcado,
+    itemUsaCodigo,
+    medidasMudaram,
+    removerValoresAntigos
+} from './quote-prices-domain.js';
+import {
     descreverBloqueioDeEnvio,
     gerarLinkDeEnvio,
     montarMensagemDoCliente,
@@ -185,6 +196,8 @@ let composicoesCarregadas = false;
 // Itens da cortina que está sendo salva como composição e cortina que está sendo lançada a partir de uma.
 let itensParaComposicao = [];
 let lancamentoDeComposicao = null;
+// Janela Atualizar Preços: orçamento aberto, itens desmarcados e gravação em andamento.
+let atualizacaoDePrecos = null;
 // Campo de celular -> link de WhatsApp e texto de ajuda correspondentes.
 const CONTATOS_WHATSAPP = {
     celularCliente: { link: 'whatsappCliente', ajuda: 'ajudaCelularCliente' },
@@ -448,6 +461,14 @@ function atualizarInterfacePedido() {
         if (elemento) elemento.disabled = bloqueado;
     });
 
+    const botaoPrecos = document.getElementById('btn-atualizar-precos');
+    botaoPrecos.disabled = !emNegociacao || !possuiItens;
+    botaoPrecos.title = confirmado
+        ? 'Pedidos confirmados mantêm os preços da venda.'
+        : perdido
+            ? 'Reabra a negociação antes de atualizar os preços.'
+            : 'Compara os preços deste orçamento com os do cadastro. Nada muda sem você confirmar.';
+
     document.querySelectorAll('.btn-item-action, .btn-produto-action, .btn-add-item-to-produto')
         .forEach(botao => { botao.disabled = bloqueado; });
 
@@ -651,6 +672,7 @@ function escutarPrecos() {
     const unsubscribe = onSnapshot(precosRef, (snapshot) => {
         precos = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
         filtrarProdutos(); // Atualiza a tabela de produtos
+        renderizarAtualizacaoDePrecos();
         console.log("Listener de Preços: Dados atualizados.");
     }, (error) => tratarErroListener('preços', error));
     unsubscribeListeners.push(unsubscribe);
@@ -757,6 +779,7 @@ function escutarOrcamentos() {
         preencherInfoOrcamento(); // Atualiza a tela de orçamento com os novos dados
         renderizarFollowUps();
         renderizarFinanceiro();
+        renderizarAtualizacaoDePrecos();
         if (orcamentosComAlteracoesPendentes.size === 0) {
             atualizarStatusSincronizacao('Dados sincronizados', 'ok');
         }
@@ -1023,6 +1046,12 @@ window.addEventListener('beforeunload', (event) => {
         // Botões movidos para dentro da tabela de orçamento
         document.getElementById('btn-adicionar-item-avulso').addEventListener('click', () => abrirModalAdicionarItem(null));
         document.getElementById('btn-limpar-itens-do-orcamento').addEventListener('click', limparOrcamento);
+        document.getElementById('btn-atualizar-precos').addEventListener('click', abrirModalAtualizarPrecos);
+        document.getElementById('btn-fechar-atualizar-precos').addEventListener('click', fecharModalAtualizarPrecos);
+        document.getElementById('btn-cancelar-atualizar-precos').addEventListener('click', fecharModalAtualizarPrecos);
+        document.getElementById('btn-aplicar-precos').addEventListener('click', aplicarPrecosAtuais);
+        document.getElementById('marcarTodosPrecos').addEventListener('change', marcarTodosOsPrecos);
+        document.getElementById('itensAtualizarPrecos').addEventListener('change', marcarItemParaReajuste);
         // Comissão: o checkbox é só uma projeção de percentualComissao > 0.
         document.getElementById('vendaComComissao').addEventListener('change', (e) => {
             const percentualAtual = obterPercentualComissao(obterOrcamentoAtual());
@@ -2870,18 +2899,35 @@ window.addEventListener('beforeunload', (event) => {
         orcamentoFinalDiv.innerHTML = html;
     }
 
+    function encontrarItem(produtoAcabadoId, itemId) {
+        const orcamento = obterOrcamentoAtual();
+        const grupo = produtoAcabadoId
+            ? orcamento?.produtosAcabados?.find(p => p.id === produtoAcabadoId)
+            : orcamento;
+        return grupo?.itens?.find(i => i.id === itemId) || null;
+    }
+
+    function obterItemEmEdicao() {
+        return encontrarItem(
+            document.getElementById('edicaoProdutoAcabadoIdItem').value,
+            document.getElementById('edicaoItemId').value
+        );
+    }
+
+    /** Com o mesmo código, valem o preço e os dados orçados; o cadastro só entra na troca do produto. */
+    function obterProdutoDaEdicao() {
+        const codigo = document.getElementById('edicaoCodigoItem').value.trim().toUpperCase();
+        const item = obterItemEmEdicao();
+        return itemUsaCodigo(item, codigo)
+            ? criarProdutoOrcado(item, obterPercentualComissao(obterOrcamentoAtual()))
+            : precos.find(p => p.codigo === codigo);
+    }
+
     function abrirModalEdicaoItemOrcamento(produtoAcabadoId, itemId) {
         const orcamento = orcamentosSalvos[orcamentoAtualId];
         if (!orcamento) return;
 
-        let itemParaEditar = null;
-        
-        if (produtoAcabadoId) {
-            const produto = orcamento.produtosAcabados.find(p => p.id === produtoAcabadoId);
-            if (produto) itemParaEditar = produto.itens.find(i => i.id === itemId);
-        } else {
-            itemParaEditar = orcamento.itens.find(i => i.id === itemId);
-        }
+        const itemParaEditar = encontrarItem(produtoAcabadoId, itemId);
 
         if (!itemParaEditar) {
             mostrarNotificacao("Item não encontrado para edição.");
@@ -2913,8 +2959,7 @@ window.addEventListener('beforeunload', (event) => {
     }
 
     function ajustarCamposEdicaoItem() {
-        const codigo = document.getElementById('edicaoCodigoItem').value.trim().toUpperCase();
-        const produto = precos.find(p => p.codigo === codigo);
+        const produto = obterProdutoDaEdicao();
 
         // Elementos da UI do Modal
         const grupoQtd = document.getElementById('formGroupEdicaoQuantidade');
@@ -2957,8 +3002,7 @@ window.addEventListener('beforeunload', (event) => {
     function atualizarPreviewCalculoEdicao() {
         ajustarCamposEdicaoItem();
 
-        const codigo = document.getElementById('edicaoCodigoItem').value.trim().toUpperCase();
-        const produto = precos.find(p => p.codigo === codigo);
+        const produto = obterProdutoDaEdicao();
         const previewDiv = document.getElementById('previewCalculoEdicao');
 
         if (!produto) {
@@ -2980,12 +3024,26 @@ window.addEventListener('beforeunload', (event) => {
         const { precoTotal, calculoTexto } = calcularDetalhesItem(
             produto, quantidade, largura, altura, obterPercentualComissao(obterOrcamentoAtual())
         );
+        const item = obterItemEmEdicao();
+        const mantemPreco = itemUsaCodigo(item, produto.codigo);
+        const totalPrevisto = mantemPreco && !medidasMudaram(item, { quantidade, largura, altura }) ? item.precoTotal : precoTotal;
 
         previewDiv.innerHTML = `
             Cálculo: ${calculoTexto} <br>
-            <b>Preço Total Previsto: ${formatarMoeda(precoTotal)}</b>
+            <b>Preço Total Previsto: ${formatarMoeda(totalPrevisto)}</b>
+            ${mantemPreco ? `<br>${descreverPrecoMantido(item)}` : ''}
         `;
         previewDiv.style.display = 'block';
+    }
+
+    function descreverPrecoMantido(item) {
+        const { situacao, soCustoMudou, orcado, atual } = compararItemComCadastro(
+            item, precos, obterPercentualComissao(obterOrcamentoAtual())
+        );
+        const mantido = `Preço orçado mantido: ${formatarMoeda(orcado.unitario)}.`;
+        return situacao === SITUACAO_PRECO.MUDOU && !soCustoMudou
+            ? `${mantido} Hoje no cadastro: ${formatarMoeda(atual.unitario)} (use Atualizar Preços para reajustar).`
+            : mantido;
     }
 
     async function salvarEdicaoItem() {
@@ -2993,9 +3051,11 @@ window.addEventListener('beforeunload', (event) => {
         const itemId = document.getElementById('edicaoItemId').value;
         const produtoAcabadoId = document.getElementById('edicaoProdutoAcabadoIdItem').value;
         const codigo = document.getElementById('edicaoCodigoItem').value.trim().toUpperCase();
-        const produtoBase = precos.find(p => p.codigo === codigo);
+        const produtoBase = obterProdutoDaEdicao();
+        const mantemPreco = itemUsaCodigo(obterItemEmEdicao(), codigo);
 
-        if (!produtoBase || produtoBase.status !== 'Ativo') {
+        // O item já orçado continua editável mesmo que o produto tenha saído do cadastro.
+        if (!produtoBase || (!mantemPreco && produtoBase.status !== 'Ativo')) {
             mostrarNotificacao("O produto com o código inserido não foi encontrado ou está inativo.");
             return;
         }
@@ -3021,16 +3081,17 @@ window.addEventListener('beforeunload', (event) => {
             altura,
             obterPercentualComissao(orcamento)
         );
-        let itemParaAtualizar = null;
-        if (produtoAcabadoId) {
-            const produto = orcamento.produtosAcabados.find(p => p.id === produtoAcabadoId);
-            if (produto) itemParaAtualizar = produto.itens.find(i => i.id === itemId);
-        } else {
-            itemParaAtualizar = orcamento.itens.find(i => i.id === itemId);
+        const itemParaAtualizar = encontrarItem(produtoAcabadoId, itemId);
+
+        if (!itemParaAtualizar) {
+            mostrarNotificacao("Erro: Item não encontrado para atualização.");
+            return;
         }
 
-        if (itemParaAtualizar) {
-            itemParaAtualizar.ambiente = document.getElementById('edicaoAmbienteItem').value.trim();
+        itemParaAtualizar.ambiente = document.getElementById('edicaoAmbienteItem').value.trim();
+        itemParaAtualizar.observacoes = document.getElementById('edicaoObservacoesItem').value.trim();
+        // Com o mesmo produto e as mesmas medidas, só o texto mudou: nenhum valor é recalculado.
+        if (!mantemPreco || medidasMudaram(itemParaAtualizar, { quantidade, largura, altura })) {
             itemParaAtualizar.categoria = produtoBase.categoria || 'Não Especificada';
             itemParaAtualizar.codigo = codigo;
             itemParaAtualizar.descricao = produtoBase.descricao;
@@ -3049,27 +3110,171 @@ window.addEventListener('beforeunload', (event) => {
             itemParaAtualizar.precoTotalSemComissao = detalhesCalculados.precoTotalSemComissao;
             itemParaAtualizar.precoUnitario = detalhesCalculados.precoUnitario;
             itemParaAtualizar.precoTotal = detalhesCalculados.precoTotal;
-            itemParaAtualizar.observacoes = document.getElementById('edicaoObservacoesItem').value.trim();
-
             itemParaAtualizar.custoReal = detalhesCalculados.custoReal;
             itemParaAtualizar.quantidadeCompra = detalhesCalculados.quantidadeCompra;
             itemParaAtualizar.precoCompraUnitario = produtoBase.precoCompra;
-            // O item editado passa ao formato atual; valores derivados da regra antiga deixam de valer.
-            delete itemParaAtualizar.margemLiquida;
-            delete itemParaAtualizar.margemPercentual;
-            delete itemParaAtualizar.valorComissao;
-
-            // PONTO DE DEPURAÇÃO 2: O que está sendo atualizado?
-            console.log("DEBUG: Objeto 'itemParaAtualizar' antes de salvar:", JSON.stringify(itemParaAtualizar, null, 2));
-
-            const salvou = await salvarOrcamentoAtual();
-            if (!salvou) return;
-
-            fecharModalEdicaoItem();
-            mostrarNotificacao("Item atualizado com sucesso!", 'sucesso');
-        } else {
-            mostrarNotificacao("Erro: Item não encontrado para atualização.");
+            removerValoresAntigos(itemParaAtualizar);
         }
+
+        // PONTO DE DEPURAÇÃO 2: O que está sendo atualizado?
+        console.log("DEBUG: Objeto 'itemParaAtualizar' antes de salvar:", JSON.stringify(itemParaAtualizar, null, 2));
+
+        const salvou = await salvarOrcamentoAtual();
+        if (!salvou) return;
+
+        fecharModalEdicaoItem();
+        mostrarNotificacao("Item atualizado com sucesso!", 'sucesso');
+    }
+
+    // --- Atualizar Preços: o usuário confere a diferença e escolhe o que reajustar ---
+
+    const MOTIVOS_SEM_COMPARACAO = {
+        [SITUACAO_PRECO.FORA_DO_CADASTRO]: 'não está mais no cadastro',
+        [SITUACAO_PRECO.INATIVO]: 'está inativo no cadastro',
+        [SITUACAO_PRECO.SEM_PRECO]: 'está sem preço no cadastro',
+        [SITUACAO_PRECO.UNIDADE_MUDOU]: 'mudou de unidade no cadastro; para reajustar, lance o item de novo'
+    };
+
+    function abrirModalAtualizarPrecos() {
+        if (!garantirOrcamentoEditavel('atualizar os preços')) return;
+        if (!obterOrcamentoAtual()) return;
+        atualizacaoDePrecos = { orcamentoId: orcamentoAtualId, desmarcados: new Set(), salvando: false };
+        document.getElementById('avisoAtualizarPrecos').textContent = '';
+        renderizarAtualizacaoDePrecos();
+        abrirModal('modalAtualizarPrecos');
+        (document.querySelector('#itensAtualizarPrecos input') || document.getElementById('btn-cancelar-atualizar-precos')).focus();
+    }
+
+    function fecharModalAtualizarPrecos() {
+        atualizacaoDePrecos = null;
+        fecharModal('modalAtualizarPrecos');
+    }
+
+    function formatarDiferenca(valor) {
+        return `${valor > 0 ? '+' : ''}${formatarMoeda(valor)}`;
+    }
+
+    function criarLinhaDePreco({ chave, codigo, descricao, local, orcado, atual, soCustoMudou }) {
+        const li = criarElemento('li', 'linha-preco');
+        const rotulo = criarElemento('label', 'item-preco');
+        const marcador = document.createElement('input');
+        marcador.type = 'checkbox';
+        marcador.dataset.chave = chave;
+        marcador.checked = !atualizacaoDePrecos.desmarcados.has(chave);
+        const dados = criarElemento('span', 'dados-composicao');
+        dados.append(criarElemento('strong', '', descricao), criarElemento('small', '', [codigo, local].filter(Boolean).join(' · ')));
+        rotulo.append(marcador, dados);
+
+        const valores = criarElemento('div', 'valores-preco');
+        if (soCustoMudou) {
+            valores.append(
+                criarElemento('span', '', `${formatarMoeda(orcado.unitario)}, sem mudança`),
+                criarElemento('small', '', 'Só o preço de compra mudou')
+            );
+        } else {
+            valores.append(
+                criarElemento('span', '', `${formatarMoeda(orcado.unitario)} → ${formatarMoeda(atual.unitario)}`),
+                criarElemento('small', '', `Total: ${formatarMoeda(orcado.total)} → ${formatarMoeda(atual.total)} (${formatarDiferenca(atual.total - orcado.total)})`)
+            );
+        }
+        li.append(rotulo, valores);
+        return li;
+    }
+
+    function descreverComparacaoDePrecos({ mudaram, iguais }) {
+        if (mudaram.length === 0) {
+            return iguais.length > 0
+                ? 'Os preços deste orçamento já são os do cadastro. Não há nada para atualizar.'
+                : 'Nenhum item deste orçamento pode ser comparado com o cadastro.';
+        }
+        const quantos = mudaram.length === 1 ? '1 item mudou' : `${mudaram.length} itens mudaram`;
+        return `${quantos} no cadastro. Marque o que quer reajustar neste orçamento.`;
+    }
+
+    /** Refaz a janela com o orçamento e o cadastro atuais: o que está na tela é o que será gravado. */
+    function renderizarAtualizacaoDePrecos() {
+        if (!atualizacaoDePrecos || atualizacaoDePrecos.salvando) return;
+        const { orcamentoId, desmarcados } = atualizacaoDePrecos;
+        const orcamento = orcamentosSalvos[orcamentoId];
+        if (orcamentoAtualId !== orcamentoId || obterStatusComercial(orcamento) !== STATUS_DOCUMENTO.ORCAMENTO) {
+            fecharModalAtualizarPrecos();
+            mostrarNotificacao('Este orçamento mudou em outro aparelho. Os preços não foram atualizados.');
+            return;
+        }
+
+        const comparacao = compararOrcamentoComCadastro(orcamento, precos);
+        const { mudaram, semComparacao } = comparacao;
+        const chaves = mudaram.map(({ chave }) => chave).filter(chave => !desmarcados.has(chave));
+        Object.assign(atualizacaoDePrecos, { chaves, todas: mudaram.map(({ chave }) => chave) });
+
+        document.getElementById('resumoAtualizarPrecos').textContent = descreverComparacaoDePrecos(comparacao);
+        document.getElementById('itensAtualizarPrecos').replaceChildren(...mudaram.map(criarLinhaDePreco));
+        document.getElementById('semPrecoAtualizarPrecos').hidden = semComparacao.length === 0;
+        // O mesmo produto pode estar em várias cortinas: um aviso basta.
+        const avisosSemPreco = new Set(semComparacao.map(
+            ({ descricao, codigo, situacao }) => `${descricao} (${codigo}): ${MOTIVOS_SEM_COMPARACAO[situacao]}.`
+        ));
+        document.getElementById('itensSemPrecoAtual').replaceChildren(...[...avisosSemPreco].map(texto => criarElemento('li', '', texto)));
+
+        const marcarTodos = document.getElementById('marcarTodosPrecos');
+        marcarTodos.checked = chaves.length === mudaram.length;
+        marcarTodos.indeterminate = chaves.length > 0 && chaves.length < mudaram.length;
+        document.getElementById('grupoMarcarTodosPrecos').hidden = mudaram.length < 2;
+
+        const total = calcularTotalComPrecosAtuais(orcamento, precos, chaves);
+        const totalAtualizado = document.getElementById('totalAtualizarPrecos');
+        totalAtualizado.hidden = mudaram.length === 0;
+        totalAtualizado.textContent = `Total do orçamento: ${formatarMoeda(total.orcado)} → ${formatarMoeda(total.atual)} (${formatarDiferenca(total.diferenca)})`;
+
+        const aplicar = document.getElementById('btn-aplicar-precos');
+        aplicar.hidden = mudaram.length === 0;
+        aplicar.disabled = chaves.length === 0;
+        aplicar.textContent = chaves.length === 1 ? 'Atualizar 1 Item' : `Atualizar ${chaves.length} Itens`;
+        document.getElementById('btn-cancelar-atualizar-precos').textContent = mudaram.length === 0 ? 'Fechar' : 'Manter Preços';
+    }
+
+    function marcarItemParaReajuste({ target }) {
+        const { chave } = target.dataset;
+        if (!chave || !atualizacaoDePrecos) return;
+        atualizacaoDePrecos.desmarcados[target.checked ? 'delete' : 'add'](chave);
+        renderizarAtualizacaoDePrecos();
+        // A lista foi refeita: o teclado continua no mesmo item.
+        [...document.querySelectorAll('#itensAtualizarPrecos input')].find(input => input.dataset.chave === chave)?.focus();
+    }
+
+    function marcarTodosOsPrecos({ target }) {
+        if (!atualizacaoDePrecos) return;
+        atualizacaoDePrecos.desmarcados = new Set(target.checked ? [] : atualizacaoDePrecos.todas);
+        renderizarAtualizacaoDePrecos();
+    }
+
+    async function aplicarPrecosAtuais() {
+        const janela = atualizacaoDePrecos;
+        if (!janela || janela.salvando || janela.chaves.length === 0) return;
+        if (!garantirOrcamentoEditavel('atualizar os preços')) return;
+        const { orcamentoId, chaves } = janela;
+
+        const aviso = document.getElementById('avisoAtualizarPrecos');
+        const botao = document.getElementById('btn-aplicar-precos');
+        aviso.textContent = '';
+        janela.salvando = true;
+        botao.disabled = true;
+        botao.textContent = 'Atualizando…';
+
+        orcamentosSalvos[orcamentoId] = atualizarPrecosDoOrcamento(orcamentosSalvos[orcamentoId], precos, chaves);
+        const salvou = await salvarOrcamentoAtual(orcamentoId);
+        janela.salvando = false;
+        // A janela pode ter sido fechada durante a gravação: sem conexão, a espera não tem prazo para acabar.
+        const continuaNaTela = atualizacaoDePrecos === janela;
+        if (!salvou) {
+            if (!continuaNaTela) return;
+            renderizarAtualizacaoDePrecos();
+            aviso.textContent = 'Os preços não foram atualizados. Verifique a conexão e tente de novo.';
+            return;
+        }
+        if (orcamentoId === orcamentoAtualId) preencherInfoOrcamento();
+        if (continuaNaTela) fecharModalAtualizarPrecos();
+        mostrarNotificacao(chaves.length === 1 ? 'Preço de 1 item atualizado.' : `Preços de ${chaves.length} itens atualizados.`, 'sucesso');
     }
 
     function fecharModalEdicaoItem() {

@@ -48,10 +48,10 @@ test('abas, modais e ordenação usam controles semânticos', () => {
     // Seis abas: Follow-ups (Etapa 1) e Financeiro (Etapa 3B2).
     assert.equal((html.match(/role=["']tab["']/g) || []).length, 6);
     assert.equal((html.match(/role=["']tabpanel["']/g) || []).length, 6);
-    // Dezessete modais: recebimento/reembolso/edição e cancelamento de lançamento (Etapa 4B2A) e os
-    // três das composições (salvar, lançar e gerenciar).
-    assert.equal((html.match(/class=["']modal["'][^>]+role=["']dialog["']/g) || []).length, 18);
-    assert.equal((html.match(/class=["']close-button["']/g) || []).length, 18);
+    // Dezenove modais: recebimento/reembolso/edição e cancelamento de lançamento (Etapa 4B2A), os três
+    // das composições (salvar, lançar e gerenciar), o de envio e o de Atualizar Preços.
+    assert.equal((html.match(/class=["']modal["'][^>]+role=["']dialog["']/g) || []).length, 19);
+    assert.equal((html.match(/class=["']close-button["']/g) || []).length, 19);
     assert.doesNotMatch(html, /<span[^>]+class=["']close-button["']/i);
     assert.equal((html.match(/class=["']sort-button["']/g) || []).length, 10);
 });
