@@ -52,7 +52,8 @@ import {
     descreverBloqueioDeServico,
     montarMensagemDoServico,
     montarServico,
-    nomearArquivoDoServico
+    nomearArquivoDoServico,
+    obterContatosDoPedido
 } from './work-order-domain.js';
 import { desenharProposta, desenharServico } from './proposal-pdf.js';
 import {
@@ -3425,8 +3426,7 @@ window.addEventListener('beforeunload', (event) => {
             return;
         }
 
-        const pedido = orcamento.pedido || {};
-        const cliente = pedido.cliente || {};
+        const { cliente } = obterContatosDoPedido(orcamento);
         const conteudoOriginal = orcamentoFinalDiv.innerHTML;
         const tituloOriginal = document.title;
         const linhas = itens.map(item => `
@@ -3445,8 +3445,8 @@ window.addEventListener('beforeunload', (event) => {
                 <h2>Retirada para instalação</h2>
                 <div class="proposta-info-grid">
                     <div><strong>Pedido</strong><p>${escaparHtml(orcamento.id || orcamentoAtualId)}</p></div>
-                    <div><strong>Cliente</strong><p>${escaparHtml(cliente.nome || orcamento.infoGerais?.nomeCliente || 'Não informado')}</p></div>
-                    <div class="campo-endereco"><strong>Endereço do cliente</strong><p>${escaparHtml(cliente.endereco || orcamento.infoGerais?.enderecoCliente || 'Não informado')}</p></div>
+                    <div><strong>Cliente</strong><p>${escaparHtml(cliente.nome || 'Não informado')}</p></div>
+                    <div class="campo-endereco"><strong>Endereço do cliente</strong><p>${escaparHtml(cliente.endereco || 'Não informado')}</p></div>
                 </div>
                 <table class="proposta-ambiente-table">
                     <thead>
@@ -6828,9 +6828,7 @@ window.addEventListener('beforeunload', (event) => {
     }
 
     function criarWorksheetPedidoFornecedor(fornecedor, dadosFornecedor, orcamento, incluirCustos) {
-        const pedido = orcamento.pedido || {};
-        const cliente = pedido.cliente || {};
-        const costureira = pedido.costureira || {};
+        const { cliente, costureira } = obterContatosDoPedido(orcamento);
         const colunas = incluirCustos
             ? ['CÓDIGO', 'DESCRIÇÃO', 'UNIDADE', 'QTD SOLICITADA', 'CUSTO UNITÁRIO', 'CUSTO TOTAL']
             : ['CÓDIGO', 'DESCRIÇÃO', 'UNIDADE', 'QTD SOLICITADA'];
@@ -6839,9 +6837,9 @@ window.addEventListener('beforeunload', (event) => {
             ['PEDIDO AO FORNECEDOR'],
             ['Pedido', orcamento.id || orcamentoAtualId],
             ['Fornecedor', fornecedor],
-            ['Cliente', cliente.nome || orcamento.infoGerais?.nomeCliente || 'Não informado'],
-            ['Costureira', costureira.nome || orcamento.infoGerais?.nomeCostureira || 'Não informado'],
-            ['Endereço de entrega', costureira.enderecoEntrega || orcamento.infoGerais?.enderecoCostureira || 'Não informado'],
+            ['Cliente', cliente.nome || 'Não informado'],
+            ['Costureira', costureira.nome || 'Não informado'],
+            ['Endereço de entrega', costureira.enderecoEntrega || 'Não informado'],
             [],
             colunas
         ];
