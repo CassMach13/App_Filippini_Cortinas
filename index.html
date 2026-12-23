@@ -366,7 +366,7 @@
             margin-right: 10px;
         }
 
-        #statusPdfCliente {
+        #statusPdfEnvio {
             margin-bottom: 10px;
         }
 
@@ -825,6 +825,10 @@
             white-space: nowrap;
             background-color: #2E7D32;
             color: #FFFEF7;
+        }
+
+        .btn-whatsapp[hidden] {
+            display: none;
         }
 
         .btn-whatsapp:hover {
@@ -2322,6 +2326,8 @@
                 <button id="btn-duplicar-orcamento" class="btn btn-info">📋 Duplicar Orçamento</button>
                 <button id="btn-excluir-orcamento" class="btn btn-danger">🗑️ Excluir Orçamento</button>
                 <button id="btn-enviar-cliente" class="btn btn-whatsapp" type="button">📲 Enviar ao Cliente</button>
+                <button id="btn-enviar-costureira" class="btn btn-whatsapp" type="button" hidden>🧵 Enviar à Costureira</button>
+                <button id="btn-enviar-instalador" class="btn btn-whatsapp" type="button" hidden>🔧 Enviar ao Instalador</button>
                 <span id="statusDocumento" class="document-status document-status-orcamento">Em negociação</span>
                 <button id="btn-confirmar-pedido" class="btn btn-success" type="button">✓ Transformar em Pedido</button>
                 <button id="btn-marcar-perdido" class="btn btn-perdido" type="button">Marcar como perdido</button>
@@ -2428,21 +2434,38 @@
                                 <label for="dataInstalacao">Data da Instalação:</label>
                                 <input type="date" id="dataInstalacao" class="campo-curto">
                             </div>
-
-                            <div class="form-group">
-                                <label for="nomeCostureira">Nome da Costureira:</label>
-                                <input type="text" id="nomeCostureira" name="costureira_field" placeholder="Ex: Maria" class="campo-medio" autocomplete="off">
-                            </div>
-
-                            <div class="form-group" style="flex: 2;">
-                                <label for="enderecoCostureira">Endereço da Costureira / Entrega ao Fornecedor:</label>
-                                <input type="text" id="enderecoCostureira" placeholder="Endereço de entrega do material">
-                            </div>
-
                             <div class="form-group">
                                 <label for="nomeInstalador">Nome do Instalador:</label>
                                 <input type="text" id="nomeInstalador" name="instalador_field" placeholder="Ex: João" class="campo-medio" autocomplete="off">
                             </div>
+                            <div class="form-group">
+                                <label for="celularInstalador">Celular do Instalador:</label>
+                                <div class="campo-contato">
+                                    <input type="tel" id="celularInstalador" inputmode="tel" autocomplete="off" placeholder="(11) 98765-4321" aria-describedby="ajudaCelularInstalador">
+                                    <a id="whatsappInstalador" class="btn btn-whatsapp" target="_blank" rel="noopener noreferrer" aria-disabled="true" aria-describedby="ajudaCelularInstalador">WhatsApp</a>
+                                </div>
+                                <small id="ajudaCelularInstalador" class="campo-ajuda" aria-live="polite"></small>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="nomeCostureira">Nome da Costureira:</label>
+                                <input type="text" id="nomeCostureira" name="costureira_field" placeholder="Ex: Maria" class="campo-medio" autocomplete="off">
+                            </div>
+                            <div class="form-group">
+                                <label for="celularCostureira">Celular da Costureira:</label>
+                                <div class="campo-contato">
+                                    <input type="tel" id="celularCostureira" inputmode="tel" autocomplete="off" placeholder="(11) 98765-4321" aria-describedby="ajudaCelularCostureira">
+                                    <a id="whatsappCostureira" class="btn btn-whatsapp" target="_blank" rel="noopener noreferrer" aria-disabled="true" aria-describedby="ajudaCelularCostureira">WhatsApp</a>
+                                </div>
+                                <small id="ajudaCelularCostureira" class="campo-ajuda" aria-live="polite"></small>
+                            </div>
+                            <div class="form-group" style="flex: 2;">
+                                <label for="enderecoCostureira">Endereço da Costureira / Entrega ao Fornecedor:</label>
+                                <input type="text" id="enderecoCostureira" placeholder="Endereço de entrega do material">
+                            </div>
+                        </div>
+                        <div class="form-row">
                             <div class="form-group-full">
                                 <label for="observacoesGerais">Observações Gerais:</label>
                                 <textarea id="observacoesGerais" rows="4" placeholder="Insira quaisquer observações relevantes para o orçamento."></textarea>
@@ -2885,21 +2908,22 @@
                 </div>
             </div>
 
-            <div id="modalEnviarCliente" class="modal" role="dialog" aria-modal="true">
+            <div id="modalEnviar" class="modal" role="dialog" aria-modal="true">
                 <div class="modal-content" style="max-width: 640px;">
-                    <button id="btn-fechar-enviar-cliente" class="close-button" type="button" aria-label="Fechar janela">&times;</button>
-                    <h2>Enviar ao Cliente</h2>
+                    <button id="btn-fechar-envio" class="close-button" type="button" aria-label="Fechar janela">&times;</button>
+                    <h2 id="tituloEnvio">Enviar ao Cliente</h2>
                     <p id="destinatarioEnvio"></p>
+                    <p id="avisoEnvio" class="aviso-composicao" role="status"></p>
                     <section class="passo-envio">
                         <h3>1. Mensagem</h3>
-                        <label for="mensagemCliente">Confira e ajuste, se quiser:</label>
-                        <textarea id="mensagemCliente" rows="12"></textarea>
-                        <a id="btn-abrir-whatsapp-cliente" class="btn btn-whatsapp" target="_blank" rel="noopener noreferrer" aria-disabled="true">Abrir WhatsApp com a mensagem</a>
+                        <label for="mensagemEnvio">Confira e ajuste, se quiser:</label>
+                        <textarea id="mensagemEnvio" rows="12"></textarea>
+                        <a id="btn-abrir-whatsapp-envio" class="btn btn-whatsapp" target="_blank" rel="noopener noreferrer" aria-disabled="true">Abrir WhatsApp com a mensagem</a>
                         <small class="campo-ajuda">Nada é enviado sozinho: a mensagem só vai quando você apertar enviar no WhatsApp.</small>
                     </section>
                     <section class="passo-envio">
-                        <h3>2. PDF da proposta</h3>
-                        <p id="statusPdfCliente" role="status" aria-live="polite"></p>
+                        <h3 id="tituloPdfEnvio">2. PDF da proposta</h3>
+                        <p id="statusPdfEnvio" role="status" aria-live="polite"></p>
                         <button id="btn-compartilhar-pdf" class="btn btn-primary" type="button" hidden>Compartilhar PDF</button>
                         <button id="btn-baixar-pdf" class="btn btn-secondary" type="button" disabled>Baixar PDF</button>
                         <button id="btn-tentar-pdf" class="btn btn-secondary" type="button" hidden>Tentar de novo</button>

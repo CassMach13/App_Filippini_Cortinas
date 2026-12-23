@@ -26,20 +26,20 @@ def mudar_orcamento(page, campos, orcamento_id="ORC-02"):
 
 def abrir_envio(page, botao="#btn-enviar-cliente"):
     page.locator(botao).click()
-    page.locator("#modalEnviarCliente").wait_for(state="visible")
+    page.locator("#modalEnviar").wait_for(state="visible")
 
 
 def esperar_pdf(page):
-    page.wait_for_function("document.getElementById('statusPdfCliente').textContent.startsWith('PDF pronto')", timeout=30000)
+    page.wait_for_function("document.getElementById('statusPdfEnvio').textContent.startsWith('PDF pronto')", timeout=30000)
 
 
 def fechar(page):
     page.keyboard.press("Escape")
-    page.locator("#modalEnviarCliente").wait_for(state="hidden")
+    page.locator("#modalEnviar").wait_for(state="hidden")
 
 
 def link(page):
-    partes = urlsplit(page.locator("#btn-abrir-whatsapp-cliente").get_attribute("href"))
+    partes = urlsplit(page.locator("#btn-abrir-whatsapp-envio").get_attribute("href"))
     return f"{partes.scheme}://{partes.netloc}{partes.path}", parse_qs(partes.query)["text"][0]
 
 
@@ -92,7 +92,7 @@ def main():
         page.route(CDN_PDF, lambda route: route.abort())
         abrir_envio(page)
         page.locator("#btn-tentar-pdf").wait_for(state="visible")
-        assert "Não foi possível preparar o PDF" in page.locator("#statusPdfCliente").inner_text()
+        assert "Não foi possível preparar o PDF" in page.locator("#statusPdfEnvio").inner_text()
         assert page.locator("#btn-baixar-pdf").is_disabled()
         assert link(page)[0] == "https://wa.me/5511987654321"
 
@@ -101,7 +101,7 @@ def main():
         page.route(CDN_PDF, lambda route: route.fulfill(
             body="window.__adulterada = true;", content_type="text/javascript", headers={"Access-Control-Allow-Origin": "*"}))
         page.locator("#btn-tentar-pdf").click()
-        page.wait_for_function("document.getElementById('statusPdfCliente').textContent.startsWith('Não foi possível')")
+        page.wait_for_function("document.getElementById('statusPdfEnvio').textContent.startsWith('Não foi possível')")
         page.locator("#btn-tentar-pdf").wait_for(state="visible")
         assert page.evaluate("window.__adulterada") is None
 
@@ -116,23 +116,23 @@ def main():
         # 5. Mensagem: destinatário, conteúdo e link acompanhando a edição.
         abrir_envio(page)
         assert page.locator("#destinatarioEnvio").inner_text() == "Para Ana Conceição, (11) 98765-4321."
-        assert page.evaluate("document.activeElement.id") == "btn-abrir-whatsapp-cliente"
-        mensagem = page.locator("#mensagemCliente").input_value()
+        assert page.evaluate("document.activeElement.id") == "btn-abrir-whatsapp-envio"
+        mensagem = page.locator("#mensagemEnvio").input_value()
         assert mensagem.startswith("Olá, Ana Conceição! Tudo bem?\n\nSegue o orçamento ORC-02 da Filippini Cortinas:\n\n- Cortina Wave (Sala): R$ ")
         assert "Prazo de entrega: 30 dias\nValidade: 10/01/2027" in mensagem
         assert not INTERNO.search(mensagem), mensagem
         assert link(page) == ("https://wa.me/5511987654321", mensagem)
-        page.locator("#mensagemCliente").fill("Oi, Ana & família! 100% pronto + frete #1")
+        page.locator("#mensagemEnvio").fill("Oi, Ana & família! 100% pronto + frete #1")
         assert link(page)[1] == "Oi, Ana & família! 100% pronto + frete #1"
         with page.context.expect_page() as nova:
-            page.locator("#btn-abrir-whatsapp-cliente").click()
+            page.locator("#btn-abrir-whatsapp-envio").click()
         nova.value.wait_for_url(re.compile(r"^https://wa\.me/5511987654321\?text=Oi(,|%2C)%20Ana%20%26%20"))
         nova.value.close()
-        assert page.locator("#modalEnviarCliente").is_visible(), "a janela continua aberta para o segundo passo"
+        assert page.locator("#modalEnviar").is_visible(), "a janela continua aberta para o segundo passo"
 
         # 6. PDF: mesmos valores da proposta impressa, acentos legíveis e nada interno.
         esperar_pdf(page)
-        assert "1 página" in page.locator("#statusPdfCliente").inner_text()
+        assert "1 página" in page.locator("#statusPdfEnvio").inner_text()
         nome, leitor, texto = baixar(page)
         assert nome == "Orcamento_ORC-02_Ana Conceição_23-12-2026.pdf"
         assert len(leitor.pages) == 1
@@ -205,11 +205,11 @@ def main():
             for n in range(1, 25)
         ]})
         abrir_envio(page, "#btn-enviar-proposta")
-        assert "24 produtos, com a lista completa no PDF." in page.locator("#mensagemCliente").input_value()
+        assert "24 produtos, com a lista completa no PDF." in page.locator("#mensagemEnvio").input_value()
         esperar_pdf(page)
         _, leitor, longo = baixar(page)
         total = len(leitor.pages)
-        assert total > 1 and f"{total} páginas" in page.locator("#statusPdfCliente").inner_text()
+        assert total > 1 and f"{total} páginas" in page.locator("#statusPdfEnvio").inner_text()
         for n in range(1, 25):
             assert longo.count(f"(Suíte {n:02d})") == 2, n
             # Cada ambiente detalhado fica inteiro em uma página, com título e última peça juntos.
@@ -224,7 +224,7 @@ def main():
         assert "sem celular cadastrado" in page.locator("#destinatarioEnvio").inner_text()
         assert link(page)[0] == "https://wa.me/"
         assert page.evaluate("""() => {
-            const janela = document.querySelector('#modalEnviarCliente .modal-content');
+            const janela = document.querySelector('#modalEnviar .modal-content');
             return janela.scrollWidth <= janela.clientWidth + 1
                 && document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1;
         }""")

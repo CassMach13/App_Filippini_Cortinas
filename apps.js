@@ -48,7 +48,13 @@ import {
     montarProposta,
     nomearArquivoDaProposta
 } from './proposal-domain.js';
-import { desenharProposta } from './proposal-pdf.js';
+import {
+    descreverBloqueioDeServico,
+    montarMensagemDoServico,
+    montarServico,
+    nomearArquivoDoServico
+} from './work-order-domain.js';
+import { desenharProposta, desenharServico } from './proposal-pdf.js';
 import {
     camposDaLinha,
     criarLinhasDaComposicao,
@@ -181,7 +187,9 @@ let lancamentoDeComposicao = null;
 // Campo de celular -> link de WhatsApp e texto de ajuda correspondentes.
 const CONTATOS_WHATSAPP = {
     celularCliente: { link: 'whatsappCliente', ajuda: 'ajudaCelularCliente' },
-    celularComissionado: { link: 'whatsappComissionado', ajuda: 'ajudaCelularComissionado' }
+    celularComissionado: { link: 'whatsappComissionado', ajuda: 'ajudaCelularComissionado' },
+    celularInstalador: { link: 'whatsappInstalador', ajuda: 'ajudaCelularInstalador' },
+    celularCostureira: { link: 'whatsappCostureira', ajuda: 'ajudaCelularCostureira' }
 };
 const MENSAGEM_CELULAR_INVALIDO = 'Cadastre um celular válido com DDD, ex.: (11) 98765-4321, para abrir o WhatsApp.';
 
@@ -413,6 +421,10 @@ function atualizarInterfacePedido() {
         if (!botao) return;
         botao.disabled = Boolean(bloqueioDeEnvio);
         botao.title = bloqueioDeEnvio;
+    });
+    // A costura e a instalação só começam depois da venda: antes do pedido os botões nem aparecem.
+    ['btn-enviar-costureira', 'btn-enviar-instalador'].forEach(id => {
+        document.getElementById(id).hidden = Boolean(descreverBloqueioDeServico(orcamento));
     });
 
     const idsBloqueados = [
@@ -1145,8 +1157,10 @@ window.addEventListener('beforeunload', (event) => {
             'prazoEntrega',
             'dataInstalacao',
             'nomeCostureira',
+            'celularCostureira',
             'enderecoCostureira',
             'nomeInstalador',
+            'celularInstalador',
             'observacoesGerais',
             'observacoesComerciais',
             'descontoGlobal'
@@ -1187,8 +1201,10 @@ window.addEventListener('beforeunload', (event) => {
         ['btn-enviar-cliente', 'btn-enviar-proposta'].forEach(id => {
             document.getElementById(id).addEventListener('click', abrirEnvioAoCliente);
         });
-        document.getElementById('btn-fechar-enviar-cliente').addEventListener('click', fecharEnvioAoCliente);
-        document.getElementById('mensagemCliente').addEventListener('input', atualizarLinkDeEnvio);
+        document.getElementById('btn-enviar-costureira').addEventListener('click', () => abrirEnvioDeServico('costureira'));
+        document.getElementById('btn-enviar-instalador').addEventListener('click', () => abrirEnvioDeServico('instalador'));
+        document.getElementById('btn-fechar-envio').addEventListener('click', fecharEnvio);
+        document.getElementById('mensagemEnvio').addEventListener('input', atualizarLinkDeEnvio);
         document.getElementById('btn-compartilhar-pdf').addEventListener('click', compartilharPdfDoEnvio);
         document.getElementById('btn-baixar-pdf').addEventListener('click', baixarPdfDoEnvio);
         document.getElementById('btn-tentar-pdf').addEventListener('click', () => prepararPdfDoEnvio(envioAtual));
@@ -3102,7 +3118,7 @@ window.addEventListener('beforeunload', (event) => {
         window.print();
     }
 
-    // --- INÍCIO: ENVIAR AO CLIENTE (WhatsApp e PDF) ---
+    // --- INÍCIO: ENVIAR AO CLIENTE, À COSTUREIRA E AO INSTALADOR (WhatsApp e PDF) ---
     // A mensagem segue pelo link oficial do WhatsApp (wa.me) e quem envia é sempre a pessoa. O link não
     // aceita anexo, por isso o PDF é um segundo passo: menu Compartilhar do aparelho ou download.
 
@@ -3118,7 +3134,7 @@ window.addEventListener('beforeunload', (event) => {
         }
     ];
     let geradorDePdf = null;
-    let envioAtual = null; // { proposta, celular, arquivo } da janela aberta
+    let envioAtual = null; // { celular, desenharPdf, nomeDoArquivo, arquivo } da janela aberta
 
     function carregarBiblioteca({ src, integrity }) {
         return new Promise((resolver, rejeitar) => {
@@ -3162,35 +3178,73 @@ window.addEventListener('beforeunload', (event) => {
             detalhada: document.getElementById('modoProposta').value === 'detalhada',
             mostrarValoresItens: document.getElementById('mostrarValoresItens').checked
         });
-        const celular = orcamento.infoGerais?.celularCliente || '';
-        envioAtual = { proposta, celular, arquivo: null };
+        abrirJanelaDeEnvio({
+            titulo: 'Enviar ao Cliente',
+            tituloDoPdf: 'PDF da proposta',
+            nome: proposta.cliente,
+            papel: 'o cliente',
+            celular: orcamento.infoGerais?.celularCliente || '',
+            mensagem: montarMensagemDoCliente(proposta),
+            desenharPdf: (documento, opcoes) => desenharProposta(documento, proposta, opcoes),
+            nomeDoArquivo: nomearArquivoDaProposta(proposta)
+        });
+    }
 
+    function abrirEnvioDeServico(tipo) {
+        const orcamento = obterOrcamentoAtual();
+        const bloqueio = descreverBloqueioDeServico(orcamento);
+        if (bloqueio) {
+            mostrarNotificacao(bloqueio, 'erro');
+            return;
+        }
+
+        const servico = montarServico(orcamento, tipo, { id: orcamentoAtualId });
+        const ehInstalador = tipo === 'instalador';
+        abrirJanelaDeEnvio({
+            titulo: ehInstalador ? 'Enviar ao Instalador' : 'Enviar à Costureira',
+            tituloDoPdf: ehInstalador ? 'PDF da instalação' : 'PDF da costura',
+            nome: servico.nome,
+            papel: ehInstalador ? 'o instalador' : 'a costureira',
+            celular: servico.celular,
+            aviso: servico.endereco ? '' : `Falta ${ehInstalador ? 'o endereço do cliente' : 'o endereço de entrega do material'} neste pedido.`,
+            mensagem: montarMensagemDoServico(servico),
+            desenharPdf: (documento, opcoes) => desenharServico(documento, servico, opcoes),
+            nomeDoArquivo: nomearArquivoDoServico(servico)
+        });
+    }
+
+    function abrirJanelaDeEnvio({ titulo, tituloDoPdf, nome, papel, celular, aviso = '', mensagem, desenharPdf, nomeDoArquivo }) {
+        envioAtual = { celular, desenharPdf, nomeDoArquivo, arquivo: null };
+
+        document.getElementById('tituloEnvio').textContent = titulo;
+        document.getElementById('tituloPdfEnvio').textContent = `2. ${tituloDoPdf}`;
         document.getElementById('destinatarioEnvio').textContent = gerarLinkWhatsApp(celular)
-            ? `Para ${proposta.cliente || 'o cliente'}, ${formatarCelular(celular)}.`
-            : `${proposta.cliente || 'Cliente'} sem celular cadastrado: o WhatsApp vai pedir para escolher o contato.`;
-        document.getElementById('mensagemCliente').value = montarMensagemDoCliente(proposta);
+            ? `Para ${nome || papel}, ${formatarCelular(celular)}.`
+            : `${nome || 'Contato'} sem celular cadastrado: o WhatsApp vai pedir para escolher o contato.`;
+        document.getElementById('avisoEnvio').textContent = aviso;
+        document.getElementById('mensagemEnvio').value = mensagem;
         atualizarLinkDeEnvio();
-        abrirModal('modalEnviarCliente');
+        abrirModal('modalEnviar');
         // No link, e não no texto, para o teclado do celular não cobrir a janela.
-        document.getElementById('btn-abrir-whatsapp-cliente').focus();
+        document.getElementById('btn-abrir-whatsapp-envio').focus();
         prepararPdfDoEnvio(envioAtual);
     }
 
-    function fecharEnvioAoCliente() {
+    function fecharEnvio() {
         envioAtual = null;
-        fecharModal('modalEnviarCliente');
+        fecharModal('modalEnviar');
     }
 
     function atualizarLinkDeEnvio() {
         if (!envioAtual) return;
-        const link = document.getElementById('btn-abrir-whatsapp-cliente');
-        link.href = gerarLinkDeEnvio(envioAtual.celular, document.getElementById('mensagemCliente').value.trim());
+        const link = document.getElementById('btn-abrir-whatsapp-envio');
+        link.href = gerarLinkDeEnvio(envioAtual.celular, document.getElementById('mensagemEnvio').value.trim());
         link.removeAttribute('aria-disabled');
     }
 
     async function prepararPdfDoEnvio(envio) {
         if (!envio) return;
-        const status = document.getElementById('statusPdfCliente');
+        const status = document.getElementById('statusPdfEnvio');
         const compartilhar = document.getElementById('btn-compartilhar-pdf');
         const baixar = document.getElementById('btn-baixar-pdf');
         const tentar = document.getElementById('btn-tentar-pdf');
@@ -3202,8 +3256,8 @@ window.addEventListener('beforeunload', (event) => {
         try {
             const { jsPDF, logo } = await carregarGeradorDePdf();
             if (envio !== envioAtual) return; // A janela foi fechada ou reaberta para outro orçamento.
-            const documento = desenharProposta(new jsPDF({ unit: 'mm', format: 'a4', compress: true }), envio.proposta, { logo });
-            envio.arquivo = new File([documento.output('blob')], nomearArquivoDaProposta(envio.proposta), { type: 'application/pdf' });
+            const documento = envio.desenharPdf(new jsPDF({ unit: 'mm', format: 'a4', compress: true }), { logo });
+            envio.arquivo = new File([documento.output('blob')], envio.nomeDoArquivo, { type: 'application/pdf' });
             // O arquivo fica pronto antes do toque: o navegador só abre o menu Compartilhar na hora do clique.
             const podeCompartilhar = Boolean(navigator.canShare?.({ files: [envio.arquivo] }));
             compartilhar.hidden = !podeCompartilhar;
@@ -3212,7 +3266,7 @@ window.addEventListener('beforeunload', (event) => {
             status.textContent = `PDF pronto (${paginas} ${paginas === 1 ? 'página' : 'páginas'}). Ele não vai junto com a mensagem: `
                 + (podeCompartilhar ? 'compartilhe e escolha o contato, ou baixe e anexe na conversa.' : 'baixe e anexe na conversa.');
         } catch (error) {
-            console.error('Erro ao gerar o PDF da proposta:', error);
+            console.error('Erro ao gerar o PDF do envio:', error);
             if (envio !== envioAtual) return;
             status.textContent = 'Não foi possível preparar o PDF. Verifique a internet. A mensagem pode ser enviada mesmo assim.';
             tentar.hidden = false;
@@ -3243,7 +3297,7 @@ window.addEventListener('beforeunload', (event) => {
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
-    // --- FIM: ENVIAR AO CLIENTE ---
+    // --- FIM: ENVIAR AO CLIENTE, À COSTUREIRA E AO INSTALADOR ---
 
     function imprimirInstrucoesInstaladorLegado() {
         const orcamentoFinalDiv = document.getElementById('orcamentoFinal');
@@ -6315,8 +6369,10 @@ window.addEventListener('beforeunload', (event) => {
                 "dataOrcamento": dataAtual,
                 "dataInstalacao": "", 
                 "nomeCostureira": "",
+                "celularCostureira": "",
                 "enderecoCostureira": "",
                 "nomeInstalador": "",
+                "celularInstalador": "",
                 "prazoValidade": "",
                 "prazoEntrega": "30 dias úteis",
                 "proximoFollowUp": "",

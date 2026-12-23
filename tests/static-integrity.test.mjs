@@ -143,13 +143,13 @@ test('módulos importados pela aplicação fazem parte do pacote do Hosting', as
 });
 
 test('contatos usam campo de telefone e links de WhatsApp seguros', () => {
-    ['celularCliente', 'celularComissionado'].forEach(id => {
+    ['celularCliente', 'celularComissionado', 'celularCostureira', 'celularInstalador'].forEach(id => {
         assert.match(html, new RegExp(`<input type=["']tel["'] id=["']${id}["']`));
         assert.match(html, new RegExp(`<label for=["']${id}["']`));
     });
 
     const linksWhatsApp = [...html.matchAll(/<a\b[^>]*class=["'][^"']*btn-whatsapp[^"']*["'][^>]*>/g)].map(match => match[0]);
-    assert.equal(linksWhatsApp.length, 3);
+    assert.equal(linksWhatsApp.length, 5);
     linksWhatsApp.forEach(link => {
         assert.match(link, /target=["']_blank["']/);
         assert.match(link, /rel=["']noopener noreferrer["']/);
