@@ -102,8 +102,16 @@ const controle = {
     falhaDeLeitura: null,
     // Trecho de caminho cujas leituras ficam RETIDAS até o teste liberá-las, para simular cargas
     // concorrentes que terminam fora de ordem.
-    retencaoDeLeitura: null
+    retencaoDeLeitura: null,
+    // Demora, em ms, de cada updateDoc até o listener receber a alteração. Zero responde na hora.
+    atrasoDeEscrita: 0,
+    // Demora, em ms, entre o listener receber a alteração e o servidor confirmar a gravação.
+    atrasoDeConfirmacao: 0
 };
+
+// Como no SDK real, as escritas são atendidas em fila: o listener recebe uma resposta por escrita, na
+// ordem, e a resposta de uma escrita ainda não traz o que foi gravado depois dela.
+let filaDeEscritas = Promise.resolve();
 
 // Leituras retidas, em ordem de chegada: cada uma espera o teste dizer como termina.
 const leiturasRetidas = [];
@@ -207,12 +215,21 @@ globalThis.__firestoreMock = {
     falharProximaTransacao(code) {
         controle.falhaProximaTransacao = code;
     },
+    definirAtrasoDeEscrita(ms, confirmacao = 0) {
+        controle.atrasoDeEscrita = ms;
+        controle.atrasoDeConfirmacao = confirmacao;
+    },
     definirRegraDeEscrita(regra) {
         controle.regraDeEscrita = regra;
     },
     escreverDiretamente(colecao, id, dados) {
         // Simula outro dispositivo gravando no servidor, sem passar pela interface desta aba.
         gravarDocumento({ collection: colecao, id }, dados);
+        notify(colecao);
+    },
+    excluirDiretamente(colecao, id) {
+        // Outro dispositivo excluiu o documento.
+        collectionStore(colecao).delete(id);
         notify(colecao);
     },
     lerDiretamente(colecao, id) {
@@ -337,8 +354,18 @@ export async function setDoc(reference, data, options) {
 export async function updateDoc(reference, data) {
     const store = collectionStore(reference.collection);
     if (!store.has(reference.id)) throw erroFirestore('not-found', 'No document to update.');
+    if (controle.atrasoDeEscrita > 0) {
+        const dados = clone(data);
+        const vez = filaDeEscritas.then(() => new Promise(resolve => setTimeout(resolve, controle.atrasoDeEscrita)));
+        filaDeEscritas = vez;
+        await vez;
+        data = dados;
+    }
     gravarDocumento(reference, aplicarCaminhos(store.get(reference.id), data));
     notify(reference.collection);
+    if (controle.atrasoDeConfirmacao > 0) {
+        await new Promise(resolve => setTimeout(resolve, controle.atrasoDeConfirmacao));
+    }
 }
 
 export async function deleteDoc(reference) {

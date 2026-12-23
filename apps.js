@@ -119,6 +119,10 @@ const dataVersion = "2.0"; // Versão para controle de backup
 // tentar interpretar parcialmente.
 const VERSAO_BACKUP_SUPORTADA = 2;
 const orcamentosComAlteracoesPendentes = new Set();
+// Campo com o cursor, em que orçamento e situação ele foi aberto e se já foi digitado algo nele.
+let campoEmUso = null;
+// Alterações de campos já enviadas ao banco e ainda ausentes das respostas dele, na ordem em que foram feitas.
+const edicoesEmGravacao = new Set();
 let temporizadorNotificacao = null;
 // Evita confirmações simultâneas do mesmo pedido pela mesma aba enquanto a transação está em curso.
 let confirmacaoDePedidoEmAndamento = false;
@@ -227,6 +231,34 @@ function tratarErroListener(nomeColecao, error) {
 
 function obterOrcamentoAtual() {
     return orcamentosSalvos[orcamentoAtualId] || null;
+}
+
+function acompanharCampoEmUso(event) {
+    campoEmUso = {
+        campo: event.target,
+        orcamentoId: orcamentoAtualId,
+        status: obterStatusComercial(obterOrcamentoAtual()),
+        digitado: event.type === 'input'
+    };
+}
+
+/** O cursor está neste campo desde antes da atualização, no mesmo orçamento e na mesma situação? */
+function cursorEstaNoCampo(campo) {
+    return campoEmUso?.campo === campo
+        && document.activeElement === campo
+        && campoEmUso.orcamentoId === orcamentoAtualId
+        && campoEmUso.status === obterStatusComercial(obterOrcamentoAtual());
+}
+
+/** Digitação em andamento não é reescrita quando o banco responde; ela é gravada ao sair do campo. */
+function estaDigitando(campo) {
+    // Uma data incompleta ainda não tem valor nem avisa que mudou; `badInput` é o único sinal dela.
+    return cursorEstaNoCampo(campo) && (campoEmUso.digitado || campo.validity.badInput);
+}
+
+function mostrarNoCampo(id, valor) {
+    const campo = document.getElementById(id);
+    if (!estaDigitando(campo)) campo.value = valor;
 }
 
 function garantirOrcamentoEditavel(acao = 'alterar os itens') {
@@ -694,6 +726,16 @@ function escutarOrcamentos() {
                 : structuredClone(orcamentoCompleto);
         });
         orcamentosPersistidos = novosPersistidos;
+        // Esta resposta pode ser de uma gravação anterior: sem reaplicar as edições seguintes, a tela
+        // voltaria ao valor antigo e a próxima gravação o levaria de volta ao banco.
+        edicoesEmGravacao.forEach(edicao => {
+            const orcamento = orcamentosSalvos[edicao.id];
+            if (!orcamento) return;
+            const recebido = JSON.stringify(orcamento);
+            edicao.aplicar(orcamento);
+            // Se a resposta já trazia a edição, daqui em diante vale o banco, inclusive outros aparelhos.
+            if (JSON.stringify(orcamento) === recebido) edicoesEmGravacao.delete(edicao);
+        });
 
         const idsOrdenados = ordenarIdsPorMaisRecente(Object.keys(orcamentosSalvos));
         orcamentoAtualId = orcamentosSalvos[orcamentoIdAnterior] ? orcamentoIdAnterior : idsOrdenados[0] || null;
@@ -977,6 +1019,8 @@ window.addEventListener('beforeunload', (event) => {
             alterarComissaoPelaTela(novoPercentual);
         });
         document.getElementById('percentualComissao').addEventListener('change', (e) => {
+            // Único campo gravado também com Enter, sem sair dele: a digitação termina aqui.
+            if (campoEmUso?.campo === e.target) campoEmUso.digitado = false;
             const percentual = interpretarPercentualComissao(e.target.value);
             if (percentual === null) {
                 mostrarNotificacao('Informe um percentual de comissão entre 0 e 100, com até duas casas decimais (ex.: 7,5).');
@@ -1070,6 +1114,11 @@ window.addEventListener('beforeunload', (event) => {
         document.getElementById('nomeInstalador').addEventListener('blur', (e) => atualizarInfoOrcamento('nomeInstalador', e.target.value));
         document.getElementById('observacoesGerais').addEventListener('blur', (e) => atualizarInfoOrcamento('observacoesGerais', e.target.value));
 
+        // Na captura, para valer antes dos tratamentos de cada campo.
+        ['focusin', 'input'].forEach(tipo => {
+            document.addEventListener(tipo, acompanharCampoEmUso, true);
+        });
+
         // Contatos e follow-up: campos opcionais, gravados só quando o valor muda.
         Object.keys(CONTATOS_WHATSAPP).forEach(campo => {
             const input = document.getElementById(campo);
@@ -1150,10 +1199,7 @@ window.addEventListener('beforeunload', (event) => {
         document.getElementById('descontoGlobal').addEventListener('input', (e) => {
             // A prévia usa o documento em memória, com o mesmo valor que será gravado ao sair do campo;
             // assim a proposta continua vindo de calcularTotaisOrcamento, sem fórmula paralela na tela.
-            const orcamento = obterOrcamentoAtual();
-            if (orcamento && obterStatusComercial(orcamento) === STATUS_DOCUMENTO.ORCAMENTO) {
-                orcamento.infoComercial = { ...(orcamento.infoComercial || {}), descontoGlobal: parseFloat(e.target.value) || 0 };
-            }
+            usarDescontoDigitado(e.target.value);
             atualizarPropostaCliente();
         });
         document.getElementById('descontoGlobal').addEventListener('blur', (e) => atualizarInfoComercial('descontoGlobal', parseFloat(e.target.value) || 0));
@@ -1304,10 +1350,12 @@ window.addEventListener('beforeunload', (event) => {
         const tabelaOrcamento = document.getElementById('tabelaOrcamento');
         const resumoAmbientesDiv = document.getElementById('resumoAmbientes');
         tabelaOrcamento.innerHTML = '';
-        resumoAmbientesDiv.innerHTML = '';
         
         const orcamento = orcamentosSalvos[orcamentoAtualId];
-        if (!orcamento) return;
+        if (!orcamento) {
+            resumoAmbientesDiv.replaceChildren();
+            return;
+        }
         // Margens internas (antes do desconto) derivadas pelo domínio; nada é gravado nos itens.
         const percentualComissao = obterPercentualComissao(orcamento);
 
@@ -1523,6 +1571,7 @@ window.addEventListener('beforeunload', (event) => {
         // Fonte única dos totais; o cache `orcamento.totais` não é mais lido nem atualizado.
         const totais = calcularTotaisOrcamento(orcamento);
 
+        const cartoes = [];
         const itensPorAmbiente = {};
         todosOsItens.forEach(item => {
             const ambiente = item.ambiente || 'Itens Avulsos';
@@ -1570,7 +1619,7 @@ window.addEventListener('beforeunload', (event) => {
                         style="text-align: right; font-weight: bold; width: 120px; padding: 5px; color: #A65555;">
                 </div>
             `;
-            resumoAmbientesDiv.appendChild(resumoCard);
+            cartoes.push(resumoCard);
         }
         
         const totaisGeraisDiv = document.createElement('div');
@@ -1593,7 +1642,35 @@ window.addEventListener('beforeunload', (event) => {
                 <strong class="price-display">${formatarMoeda(totais.subtotalProdutos + totais.totalInstalacao)}</strong>
             </div>
         `;
-        resumoAmbientesDiv.appendChild(totaisGeraisDiv);
+        cartoes.push(totaisGeraisDiv);
+        trocarCartoesDoResumo(resumoAmbientesDiv, cartoes);
+    }
+
+    /** Troca o resumo sem recriar o campo de instalação em uso, que perderia o cursor e o que foi digitado. */
+    function trocarCartoesDoResumo(resumo, cartoes) {
+        const emUso = [...resumo.querySelectorAll('input[data-ambiente]')].find(cursorEstaNoCampo);
+        const novoCampo = emUso && cartoes
+            .map(cartao => cartao.querySelector('input[data-ambiente]'))
+            .find(campo => campo?.dataset.ambiente === emUso.dataset.ambiente);
+        if (!novoCampo) {
+            resumo.replaceChildren(...cartoes);
+            return;
+        }
+
+        if (!estaDigitando(emUso) && emUso.value !== novoCampo.value) {
+            emUso.value = novoCampo.value;
+            emUso.select();
+        }
+        // O campo em uso não sai da página: tudo em volta dele é que é trocado.
+        const cartaoEmUso = emUso.closest('.summary-card');
+        const novoCartao = novoCampo.closest('.summary-card');
+        const linhaEmUso = emUso.closest('.management-item');
+        [...cartaoEmUso.children].forEach(linha => { if (linha !== linhaEmUso) linha.remove(); });
+        linhaEmUso.before(...[...novoCartao.children].filter(linha => !linha.contains(novoCampo)));
+        [...resumo.children].forEach(cartao => { if (cartao !== cartaoEmUso) cartao.remove(); });
+        const posicao = cartoes.indexOf(novoCartao);
+        cartaoEmUso.before(...cartoes.slice(0, posicao));
+        cartaoEmUso.after(...cartoes.slice(posicao + 1));
     }
 
     function formatarPercentualComissao(percentual) {
@@ -1754,23 +1831,20 @@ window.addEventListener('beforeunload', (event) => {
             preencherInfoOrcamento();
             return;
         }
-        const orcamento = orcamentosSalvos[orcamentoAtualId];
-        if (!orcamento) return;
+        const id = orcamentoAtualId;
+        if (!orcamentosSalvos[id]) return;
         
         // Converte o valor do input para um número, tratando vírgulas e pontos
         const valorString = inputElement.value.replace('R$', '').trim().replace(/\./g, '').replace(',', '.');
         const valor = parseFloat(valorString) || 0;
         
-        if (!orcamento.valoresInstalacao) {
-            orcamento.valoresInstalacao = {};
-        }
-        orcamento.valoresInstalacao[ambiente] = valor;
-        
         // Reformata o valor no input para o formato de moeda
         inputElement.value = formatarMoeda(valor).replace('R$', '').trim();
         
         // Salva o orçamento atualizado no Firestore
-        await salvarOrcamentoAtual();
+        await gravarEdicao(id, orcamento => {
+            orcamento.valoresInstalacao = { ...(orcamento.valoresInstalacao || {}), [ambiente]: valor };
+        });
     }
 
     // --- FIM: FUNÇÕES DA ABA DE ORÇAMENTO ---
@@ -1975,16 +2049,23 @@ window.addEventListener('beforeunload', (event) => {
 
     // --- FIM: FUNÇÕES DO NOVO FLUXO ---
 
+    function usarDescontoDigitado(texto) {
+        const orcamento = obterOrcamentoAtual();
+        if (orcamento && obterStatusComercial(orcamento) === STATUS_DOCUMENTO.ORCAMENTO) {
+            orcamento.infoComercial = { ...(orcamento.infoComercial || {}), descontoGlobal: parseFloat(texto) || 0 };
+        }
+    }
+
     async function atualizarInfoComercial(campo, valor) {
         if (!garantirOrcamentoEditavel('alterar as condições comerciais')) {
             preencherInfoOrcamento();
             return;
         }
-        const orcamento = orcamentosSalvos[orcamentoAtualId];
-        if (orcamento) {
-            if (!orcamento.infoComercial) orcamento.infoComercial = {};
-            orcamento.infoComercial[campo] = valor;
-            await salvarOrcamentoAtual();
+        const id = orcamentoAtualId;
+        if (orcamentosSalvos[id]) {
+            await gravarEdicao(id, orcamento => {
+                orcamento.infoComercial = { ...(orcamento.infoComercial || {}), [campo]: valor };
+            });
             atualizarPropostaCliente();
         }
     }
@@ -3604,21 +3685,29 @@ window.addEventListener('beforeunload', (event) => {
         }
     }
 
+    /** Aplica a alteração de um campo e a grava, protegendo-a de respostas atrasadas até ser confirmada. */
+    async function gravarEdicao(id, aplicar) {
+        const edicao = { id, aplicar };
+        edicoesEmGravacao.add(edicao);
+        aplicar(orcamentosSalvos[id]);
+        try {
+            return await salvarOrcamentoAtual(id);
+        } finally {
+            edicoesEmGravacao.delete(edicao);
+        }
+    }
+
     // Função para atualizar campos de texto/data do orçamento e salvar
     async function atualizarInfoOrcamento(campo, valor) {
         const id = orcamentoAtualId;
         if (!id) return false;
-        const orcamento = orcamentosSalvos[id];
-        
-        if (!orcamento.infoGerais) {
-            orcamento.infoGerais = {};
-        }
-        orcamento.infoGerais[campo] = valor;
-        
+        const gravacao = gravarEdicao(id, orcamento => {
+            orcamento.infoGerais = { ...(orcamento.infoGerais || {}), [campo]: valor };
+        });
         if (campo === 'nomeCliente') {
             renderizarOrcamentos(); // Atualiza o texto no seletor de orçamentos
         }
-        return salvarOrcamentoAtual(id);
+        return gravacao;
     }
 
     async function atualizarCampoOpcionalOrcamento(campo, valor) {
@@ -6898,28 +6987,32 @@ window.addEventListener('beforeunload', (event) => {
             const infoComercial = orcamento.infoComercial || {};
 
             document.getElementById('orcamentoId').textContent = orcamentoAtualId;
-            document.getElementById('nomeCliente').value = infoGerais.nomeCliente || '';
-            document.getElementById('enderecoCliente').value = infoGerais.enderecoCliente || ''; // CORREÇÃO: Esta linha estava faltando.
-            document.getElementById('dataOrcamento').value = infoGerais.dataOrcamento || '';
-            document.getElementById('prazoValidade').value = infoGerais.prazoValidade || '';
-            document.getElementById('prazoEntrega').value = infoGerais.prazoEntrega || '';
-            document.getElementById('observacoesGerais').value = infoGerais.observacoesGerais || '';  
+            mostrarNoCampo('nomeCliente', infoGerais.nomeCliente || '');
+            mostrarNoCampo('enderecoCliente', infoGerais.enderecoCliente || ''); // CORREÇÃO: Esta linha estava faltando.
+            mostrarNoCampo('dataOrcamento', infoGerais.dataOrcamento || '');
+            mostrarNoCampo('prazoValidade', infoGerais.prazoValidade || '');
+            mostrarNoCampo('prazoEntrega', infoGerais.prazoEntrega || '');
+            mostrarNoCampo('observacoesGerais', infoGerais.observacoesGerais || '');
             document.getElementById('condicaoPagamento').value = infoComercial.condicaoPagamento || 'À vista';
             document.getElementById('formaPagamento').value = infoComercial.formaPagamento || 'PIX';
-            document.getElementById('observacoesComerciais').value = infoComercial.observacoesComerciais || '';
-            document.getElementById('dataInstalacao').value = infoGerais.dataInstalacao || '';
-            document.getElementById('nomeCostureira').value = infoGerais.nomeCostureira || '';
-            document.getElementById('enderecoCostureira').value = infoGerais.enderecoCostureira || '';
-            document.getElementById('nomeInstalador').value = infoGerais.nomeInstalador || '';
-            document.getElementById('descontoGlobal').value = infoComercial.descontoGlobal || 0;
-            document.getElementById('nomeComissionado').value = infoGerais.nomeComissionado || '';
-            atualizarCamposComissao(orcamento);
+            mostrarNoCampo('observacoesComerciais', infoComercial.observacoesComerciais || '');
+            mostrarNoCampo('dataInstalacao', infoGerais.dataInstalacao || '');
+            mostrarNoCampo('nomeCostureira', infoGerais.nomeCostureira || '');
+            mostrarNoCampo('enderecoCostureira', infoGerais.enderecoCostureira || '');
+            mostrarNoCampo('nomeInstalador', infoGerais.nomeInstalador || '');
+            const campoDesconto = document.getElementById('descontoGlobal');
+            // A proposta logo abaixo continua mostrando o desconto que está sendo digitado.
+            if (estaDigitando(campoDesconto)) usarDescontoDigitado(campoDesconto.value);
+            else campoDesconto.value = infoComercial.descontoGlobal || 0;
+            mostrarNoCampo('nomeComissionado', infoGerais.nomeComissionado || '');
+            if (!estaDigitando(document.getElementById('percentualComissao'))) atualizarCamposComissao(orcamento);
             Object.keys(CONTATOS_WHATSAPP).forEach(campo => {
+                if (estaDigitando(document.getElementById(campo))) return;
                 document.getElementById(campo).value = formatarCelular(infoGerais[campo]);
                 atualizarContatoWhatsApp(campo, infoGerais[campo], { validar: true });
             });
-            document.getElementById('proximoFollowUp').value = ehDataCivilValida(infoGerais.proximoFollowUp) ? infoGerais.proximoFollowUp : '';
-            document.getElementById('observacaoFollowUp').value = infoGerais.observacaoFollowUp || '';
+            mostrarNoCampo('proximoFollowUp', ehDataCivilValida(infoGerais.proximoFollowUp) ? infoGerais.proximoFollowUp : '');
+            mostrarNoCampo('observacaoFollowUp', infoGerais.observacaoFollowUp || '');
 
             const apresentacao = orcamento.apresentacao || {};
             document.getElementById('modoProposta').value = apresentacao.modo || 'reduzida';
