@@ -22,7 +22,7 @@ export const TAMANHO_MAXIMO_LINK = 1800;
 
 const formatadorDeMoeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
-function limparTexto(valor) {
+export function limparTexto(valor) {
     return String(valor ?? '').replace(/\s+/g, ' ').trim();
 }
 

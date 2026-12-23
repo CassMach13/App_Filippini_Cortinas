@@ -1,6 +1,8 @@
-// Desenha o PDF do cliente a partir de montarProposta(). Recebe o jsPDF pronto (com o AutoTable aplicado)
-// e não lê a tela, para que o arquivo dependa só dos dados do orçamento.
+// Desenha o PDF do cliente, a partir de montarProposta(), e o da costureira e do instalador, a partir de
+// montarServico(). Recebe o jsPDF pronto (com o AutoTable aplicado) e não lê a tela, para que o arquivo
+// dependa só dos dados do orçamento.
 import { EMPRESA, formatarMoedaDaProposta } from './proposal-domain.js';
+import { SERVICOS, listarDadosDoServico } from './work-order-domain.js';
 
 const MARGEM = 12;
 const RODAPE = 12;
@@ -31,37 +33,44 @@ function formatarQuantidade(quantidade) {
     return quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 }
 
-export function desenharProposta(doc, proposta, { logo = null } = {}) {
+// Página, fontes e blocos usados nos dois PDFs. `folha.y` é a altura em que o próximo bloco começa.
+function abrirFolha(doc) {
     const largura = doc.internal.pageSize.getWidth();
     const altura = doc.internal.pageSize.getHeight();
     const direita = largura - MARGEM;
     const util = largura - 2 * MARGEM;
     const limite = altura - RODAPE;
-    let y = MARGEM;
+    const folha = { y: MARGEM, direita, util, limite };
 
-    const definirTexto = (tamanho, { cor = ESCURO, estilo = 'normal' } = {}) => {
+    folha.definirTexto = (tamanho, { cor = ESCURO, estilo = 'normal' } = {}) => {
         doc.setFont('helvetica', estilo);
         doc.setFontSize(tamanho);
         doc.setTextColor(...cor);
     };
-    const reservar = espaco => {
-        if (y + espaco <= limite) return;
+    folha.reservar = espaco => {
+        if (folha.y + espaco <= limite) return;
         doc.addPage();
-        y = MARGEM;
+        folha.y = MARGEM;
     };
-    const escreverParagrafo = (texto, tamanho, opcoes) => {
-        definirTexto(tamanho, opcoes);
+    folha.escreverParagrafo = (texto, tamanho, opcoes) => {
+        folha.definirTexto(tamanho, opcoes);
         const passo = tamanho * 0.45;
         for (const linha of doc.splitTextToSize(textoParaPdf(texto), util)) {
-            reservar(passo);
+            folha.reservar(passo);
             // reservar() pode ter aberto página nova; a fonte continua valendo.
-            doc.text(linha, MARGEM, y + passo * 0.75);
-            y += passo;
+            doc.text(linha, MARGEM, folha.y + passo * 0.75);
+            folha.y += passo;
         }
     };
-    const desenharTabela = opcoes => {
+    folha.escreverTitulo = texto => {
+        folha.definirTexto(10, { estilo: 'bold' });
+        const linhas = doc.splitTextToSize(textoParaPdf(texto), util);
+        doc.text(linhas, MARGEM, folha.y + 4);
+        folha.y += linhas.length * ALTURA_DA_LINHA + 1.5;
+    };
+    folha.desenharTabela = opcoes => {
         doc.autoTable({
-            startY: y,
+            startY: folha.y,
             margin: { left: MARGEM, right: MARGEM, top: MARGEM, bottom: RODAPE },
             theme: 'plain',
             rowPageBreak: 'avoid',
@@ -69,51 +78,72 @@ export function desenharProposta(doc, proposta, { logo = null } = {}) {
             headStyles: { fillColor: ESCURO, textColor: DOURADO_CLARO, fontStyle: 'bold' },
             ...opcoes
         });
-        y = doc.lastAutoTable.finalY;
+        folha.y = doc.lastAutoTable.finalY;
     };
+    // Cabeçalho: logotipo de um lado, contato do outro.
+    folha.desenharCabecalho = logo => {
+        const alturaDoLogo = 20;
+        if (logo) doc.addImage(logo, 'JPEG', MARGEM, folha.y, alturaDoLogo * (1280 / 469), alturaDoLogo);
+        folha.definirTexto(11, { estilo: 'bold' });
+        doc.text(EMPRESA.responsavel, direita, folha.y + 5, { align: 'right' });
+        folha.definirTexto(9, { cor: CINZA });
+        doc.text(`Celular e WhatsApp: ${EMPRESA.celular}`, direita, folha.y + 10.5, { align: 'right' });
+        doc.text(EMPRESA.email, direita, folha.y + 15, { align: 'right' });
+        folha.y += alturaDoLogo + 3;
+        doc.setDrawColor(...DOURADO);
+        doc.setLineWidth(0.8);
+        doc.line(MARGEM, folha.y, direita, folha.y);
+        folha.y += 3;
+    };
+    folha.desenharIdentificacao = (titulo, resumo, linhas) => {
+        folha.definirTexto(9);
+        const linhasDoBloco = linhas.flatMap(linha => doc.splitTextToSize(textoParaPdf(linha), util - 6));
+        const alturaDoBloco = 9 + linhasDoBloco.length * ALTURA_DA_LINHA;
+        doc.setFillColor(...AREIA);
+        doc.roundedRect(MARGEM, folha.y, util, alturaDoBloco, 1.5, 1.5, 'F');
+        folha.definirTexto(11, { estilo: 'bold' });
+        doc.text(textoParaPdf(titulo), MARGEM + 3, folha.y + 5.5);
+        folha.definirTexto(9, { cor: CINZA });
+        doc.text(resumo, direita - 3, folha.y + 5.5, { align: 'right' });
+        folha.definirTexto(9);
+        if (linhasDoBloco.length > 0) {
+            doc.text(linhasDoBloco, MARGEM + 3, folha.y + 10.5, { lineHeightFactor: ALTURA_DA_LINHA / (9 * 0.3528) });
+        }
+        folha.y += alturaDoBloco + 4;
+    };
+    folha.finalizar = titulo => {
+        const paginas = doc.getNumberOfPages();
+        for (let pagina = 1; paginas > 1 && pagina <= paginas; pagina++) {
+            doc.setPage(pagina);
+            folha.definirTexto(8, { cor: CINZA });
+            doc.text(textoParaPdf(`${titulo} - página ${pagina} de ${paginas}`), direita, altura - 5, { align: 'right' });
+        }
+        doc.setProperties({ title: textoParaPdf(titulo), author: EMPRESA.nome });
+        return doc;
+    };
+    return folha;
+}
+
+export function desenharProposta(doc, proposta, { logo = null } = {}) {
+    const folha = abrirFolha(doc);
+    const { direita, util, limite, definirTexto, reservar, escreverParagrafo, escreverTitulo, desenharTabela } = folha;
+    const tituloDoDocumento = `${proposta.ehPedido ? 'Pedido' : 'Orçamento'} ${proposta.id}`;
     const escreverTotal = (rotulo, valor, { destaque = false } = {}) => {
         const passo = destaque ? 6 : 5;
         reservar(passo);
         definirTexto(destaque ? 10.5 : 9.5, { estilo: destaque ? 'bold' : 'normal' });
-        doc.text(rotulo, MARGEM, y + 3.6);
-        doc.text(valor, direita, y + 3.6, { align: 'right' });
-        y += passo;
+        doc.text(rotulo, MARGEM, folha.y + 3.6);
+        doc.text(valor, direita, folha.y + 3.6, { align: 'right' });
+        folha.y += passo;
     };
 
-    // Cabeçalho: logotipo de um lado, contato do outro.
-    const alturaDoLogo = 20;
-    if (logo) doc.addImage(logo, 'JPEG', MARGEM, y, alturaDoLogo * (1280 / 469), alturaDoLogo);
-    definirTexto(11, { estilo: 'bold' });
-    doc.text(EMPRESA.responsavel, direita, y + 5, { align: 'right' });
-    definirTexto(9, { cor: CINZA });
-    doc.text(`Celular e WhatsApp: ${EMPRESA.celular}`, direita, y + 10.5, { align: 'right' });
-    doc.text(EMPRESA.email, direita, y + 15, { align: 'right' });
-    y += alturaDoLogo + 3;
-    doc.setDrawColor(...DOURADO);
-    doc.setLineWidth(0.8);
-    doc.line(MARGEM, y, direita, y);
-    y += 3;
-
-    // Identificação.
-    const documento = proposta.ehPedido ? 'Pedido' : 'Orçamento';
-    definirTexto(9);
-    const linhasDoCliente = doc.splitTextToSize(textoParaPdf(`Cliente: ${proposta.cliente || 'Não informado'}`), util - 6);
-    const linhasDoEndereco = proposta.endereco ? doc.splitTextToSize(textoParaPdf(`Endereço: ${proposta.endereco}`), util - 6) : [];
-    const linhasDoBloco = [...linhasDoCliente, ...linhasDoEndereco];
-    const alturaDoBloco = 9 + linhasDoBloco.length * ALTURA_DA_LINHA;
-    doc.setFillColor(...AREIA);
-    doc.roundedRect(MARGEM, y, util, alturaDoBloco, 1.5, 1.5, 'F');
-    definirTexto(11, { estilo: 'bold' });
-    doc.text(textoParaPdf(`${documento} ${proposta.id}`), MARGEM + 3, y + 5.5);
-    definirTexto(9, { cor: CINZA });
-    doc.text(
+    folha.desenharCabecalho(logo);
+    folha.desenharIdentificacao(
+        tituloDoDocumento,
         [proposta.data && `Data: ${proposta.data}`, !proposta.ehPedido && proposta.validade && `Validade: ${proposta.validade}`]
             .filter(Boolean).join('    '),
-        direita - 3, y + 5.5, { align: 'right' }
+        [`Cliente: ${proposta.cliente || 'Não informado'}`, ...(proposta.endereco ? [`Endereço: ${proposta.endereco}`] : [])]
     );
-    definirTexto(9);
-    doc.text(linhasDoBloco, MARGEM + 3, y + 10.5, { lineHeightFactor: ALTURA_DA_LINHA / (9 * 0.3528) });
-    y += alturaDoBloco + 4;
 
     // Resumo dos produtos, com a observação do cliente junto de cada um.
     desenharTabela({
@@ -127,7 +157,7 @@ export function desenharProposta(doc, proposta, { logo = null } = {}) {
         ],
         columnStyles: { 1: { halign: 'right', cellWidth: 34, fontStyle: 'bold' } }
     });
-    y += 3;
+    folha.y += 3;
 
     // Totais: o bloco inteiro fica na mesma página.
     reservar(44);
@@ -141,26 +171,23 @@ export function desenharProposta(doc, proposta, { logo = null } = {}) {
         'O valor de instalação é pago diretamente ao instalador no momento da instalação. A Filippini Cortinas não fica com nenhum % deste valor, em respeito aos nossos profissionais de instalação.',
         7.5, { cor: CINZA, estilo: 'italic' }
     );
-    y += 2;
+    folha.y += 2;
     doc.setFillColor(...ESCURO);
     doc.setDrawColor(...DOURADO);
     doc.setLineWidth(0.6);
-    doc.roundedRect(MARGEM, y, util, 11, 1.5, 1.5, 'FD');
+    doc.roundedRect(MARGEM, folha.y, util, 11, 1.5, 1.5, 'FD');
     definirTexto(11, { cor: DOURADO_CLARO, estilo: 'bold' });
-    doc.text('VALOR TOTAL', MARGEM + 4, y + 7);
+    doc.text('VALOR TOTAL', MARGEM + 4, folha.y + 7);
     definirTexto(14, { cor: DOURADO_CLARO, estilo: 'bold' });
-    doc.text(formatarMoedaDaProposta(proposta.totalGeral), direita - 4, y + 7.4, { align: 'right' });
-    y += 15;
+    doc.text(formatarMoedaDaProposta(proposta.totalGeral), direita - 4, folha.y + 7.4, { align: 'right' });
+    folha.y += 15;
 
     // Detalhamento, só no formato detalhado.
     (proposta.detalhes || []).forEach(({ titulo, itens, subtotal }) => {
         const mostrarValores = itens.some(({ total }) => total !== null);
         // O ambiente só é dividido entre páginas quando não cabe inteiro em uma.
         reservar(Math.min(18 + itens.length * 5.2, limite - MARGEM));
-        definirTexto(10, { estilo: 'bold' });
-        const linhasDoTitulo = doc.splitTextToSize(textoParaPdf(titulo), util);
-        doc.text(linhasDoTitulo, MARGEM, y + 4);
-        y += linhasDoTitulo.length * ALTURA_DA_LINHA + 1.5;
+        escreverTitulo(titulo);
         desenharTabela({
             head: [[
                 'Código', 'Descrição', 'Cor', 'Unidade',
@@ -183,20 +210,20 @@ export function desenharProposta(doc, proposta, { logo = null } = {}) {
             }
         });
         if (subtotal !== null) {
-            y += 1;
+            folha.y += 1;
             reservar(5);
             definirTexto(8.5, { estilo: 'bold' });
-            doc.text(`Subtotal: ${formatarMoedaDaProposta(subtotal)}`, direita, y + 3.4, { align: 'right' });
-            y += 5;
+            doc.text(`Subtotal: ${formatarMoedaDaProposta(subtotal)}`, direita, folha.y + 3.4, { align: 'right' });
+            folha.y += 5;
         }
-        y += 4;
+        folha.y += 4;
     });
 
     // Condições comerciais.
     reservar(24);
     definirTexto(10, { estilo: 'bold' });
-    doc.text('Condições comerciais', MARGEM, y + 4);
-    y += 6;
+    doc.text('Condições comerciais', MARGEM, folha.y + 4);
+    folha.y += 6;
     [
         ['Condição de pagamento', proposta.condicaoPagamento],
         ['Forma de pagamento', proposta.formaPagamento],
@@ -204,12 +231,38 @@ export function desenharProposta(doc, proposta, { logo = null } = {}) {
         ['Observações', proposta.observacoes]
     ].filter(([, valor]) => valor).forEach(([rotulo, valor]) => escreverParagrafo(`${rotulo}: ${valor}`, 9));
 
-    const paginas = doc.getNumberOfPages();
-    for (let pagina = 1; paginas > 1 && pagina <= paginas; pagina++) {
-        doc.setPage(pagina);
-        definirTexto(8, { cor: CINZA });
-        doc.text(textoParaPdf(`${documento} ${proposta.id} - página ${pagina} de ${paginas}`), direita, altura - 5, { align: 'right' });
-    }
-    doc.setProperties({ title: textoParaPdf(`${documento} ${proposta.id}`), author: EMPRESA.nome });
-    return doc;
+    return folha.finalizar(tituloDoDocumento);
+}
+
+export function desenharServico(doc, servico, { logo = null } = {}) {
+    const folha = abrirFolha(doc);
+    const titulo = `${SERVICOS[servico.tipo].titulo} - Pedido ${servico.id}`;
+
+    folha.desenharCabecalho(logo);
+    folha.desenharIdentificacao(titulo, servico.nome ? textoParaPdf(servico.nome) : '',
+        listarDadosDoServico(servico).map(([rotulo, valor]) => `${rotulo}: ${valor}`));
+
+    servico.grupos.forEach(grupo => {
+        // A cortina só é dividida entre páginas quando não cabe inteira em uma.
+        folha.reservar(Math.min(20 + grupo.itens.length * 7, folha.limite - MARGEM));
+        folha.escreverTitulo(grupo.titulo);
+        if (grupo.itens.length > 0) {
+            folha.desenharTabela({
+                head: [['Código', 'Descrição', 'Cor', 'Quantidade e medida']],
+                body: grupo.itens.map(({ codigo, descricao, cor, medida, observacao }) => [
+                    textoParaPdf(codigo),
+                    [textoParaPdf(descricao), textoParaPdf(observacao)].filter(Boolean).join('\n'),
+                    textoParaPdf(cor),
+                    textoParaPdf(medida)
+                ]),
+                headStyles: { fillColor: AREIA, textColor: ESCURO, fontStyle: 'bold' },
+                columnStyles: { 0: { cellWidth: 32 }, 2: { cellWidth: 26 }, 3: { cellWidth: 48, fontStyle: 'bold' } }
+            });
+            folha.y += 2;
+        }
+        if (grupo.instrucoes) folha.escreverParagrafo(`Instruções: ${grupo.instrucoes}`, 9.5, { estilo: 'bold' });
+        folha.y += 5;
+    });
+
+    return folha.finalizar(titulo);
 }

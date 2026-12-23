@@ -20,6 +20,7 @@ const filesToPublish = [
     'quote-entry-domain.js',
     'compositions-domain.js',
     'proposal-domain.js',
+    'work-order-domain.js',
     'proposal-pdf.js',
     'firebase-config.js',
     'WhatsApp Image 2025-09-17 at 16.56.26.jpeg'
