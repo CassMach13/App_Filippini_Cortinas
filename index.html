@@ -1570,8 +1570,9 @@
             }
 
             /* Esconde todos os elementos da interface que não devem ser impressos.
-               A notificação flutuante pode conter mensagens internas, como a alteração da comissão. */
-            .header, .tab-container, .form-container, .section-title, .budget-control, #tab1, #tab2, #tab-followups, #tab-financeiro, #tab4, .btn-print, .app-notification {
+               A notificação flutuante pode conter mensagens internas, como a alteração da comissão.
+               O link de Ajuda fica atrás da proposta e continuaria clicável no PDF do cliente. */
+            #user-controls-group #btn-ajuda, .header, .tab-container, .form-container, .section-title, .budget-control, #tab1, #tab2, #tab-followups, #tab-financeiro, #tab4, .btn-print, .app-notification {
                 display: none !important;
             }
 
@@ -1981,6 +1982,23 @@
             margin: 0; /* Remove margem extra se houver */
         }
 
+        /* Fica junto de "Sair", à direita, mesmo no celular, onde as abas rolam para o lado. */
+        #user-controls-group #btn-ajuda {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            margin-left: auto;
+            border: 1px solid #E8C977;
+            background: transparent;
+            color: #E8C977;
+            font-size: 1em;
+        }
+
+        #user-controls-group #btn-ajuda:hover {
+            background: #E8C977;
+            color: #2C2C2C;
+        }
+
         @media (max-width: 900px) {
             body {
                 padding: 0;
@@ -2267,6 +2285,7 @@
 
                 <div id="user-controls-group">
                     <span id="sync-status" class="sync-status" role="status" aria-live="polite" hidden></span>
+                    <a id="btn-ajuda" class="btn btn-sm" href="guia.html" target="_blank" rel="opener" title="Abre o guia rápido em outra aba"><span aria-hidden="true">❓</span> Ajuda</a>
                     <button id="btn-logout" class="btn btn-danger btn-sm" type="button">
                         Sair
                     </button>

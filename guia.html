@@ -111,6 +111,7 @@
         .botao.verde { background: #2E7D32; color: var(--creme); }
         .botao.azul { background: #5B6F84; color: var(--creme); }
         .botao.cinza { background: #5F7263; color: var(--creme); }
+        .botao.contorno { background: var(--escuro); color: #E8C977; }
         .aba { background: var(--escuro); color: var(--creme); }
 
         .nota {
@@ -297,8 +298,26 @@
                     <dt>No celular</dt>
                     <dd>Arraste as abas para o lado para ver todas.</dd>
                 </div>
+                <div>
+                    <dt>Para rever este guia</dt>
+                    <dd>Aperte <span class="botao contorno">❓ Ajuda</span>, no alto do sistema.</dd>
+                </div>
             </dl>
         </section>
     </main>
+
+    <script>
+        // Aberto pelo botão Ajuda, o sistema continua na outra aba: volta para lá em vez de abrir de novo.
+        if (window.opener) {
+            const botao = document.querySelector('.abrir');
+            botao.textContent = 'Voltar ao sistema';
+            botao.addEventListener('click', evento => {
+                evento.preventDefault();
+                window.close();
+                // Se o navegador não deixar fechar a aba, abre o sistema nela mesma.
+                setTimeout(() => { location.href = botao.href; }, 400);
+            });
+        }
+    </script>
 </body>
 </html>
