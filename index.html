@@ -340,6 +340,36 @@
             display: none;
         }
 
+        .passo-envio {
+            margin-top: 18px;
+            padding-top: 14px;
+            border-top: 1px solid #E5E5E5;
+        }
+
+        .passo-envio h3 {
+            margin-bottom: 8px;
+        }
+
+        .passo-envio textarea {
+            width: 100%;
+            margin: 6px 0 10px;
+            font-family: inherit;
+        }
+
+        .passo-envio .campo-ajuda {
+            display: block;
+            margin-top: 8px;
+            color: #4A4A4A;
+        }
+
+        #btn-enviar-proposta {
+            margin-right: 10px;
+        }
+
+        #statusPdfCliente {
+            margin-bottom: 10px;
+        }
+
         .linhas-composicao,
         .itens-composicao {
             margin: 16px 0;
@@ -2291,6 +2321,7 @@
                 <button id="btn-novo-orcamento" class="btn btn-primary">➕ Novo Orçamento</button>
                 <button id="btn-duplicar-orcamento" class="btn btn-info">📋 Duplicar Orçamento</button>
                 <button id="btn-excluir-orcamento" class="btn btn-danger">🗑️ Excluir Orçamento</button>
+                <button id="btn-enviar-cliente" class="btn btn-whatsapp" type="button">📲 Enviar ao Cliente</button>
                 <span id="statusDocumento" class="document-status document-status-orcamento">Em negociação</span>
                 <button id="btn-confirmar-pedido" class="btn btn-success" type="button">✓ Transformar em Pedido</button>
                 <button id="btn-marcar-perdido" class="btn btn-perdido" type="button">Marcar como perdido</button>
@@ -2527,6 +2558,7 @@
                             <textarea id="observacoesComerciais" rows="4" placeholder="Insira aqui observações sobre condições comerciais, como frete ou instalação."></textarea>
                         </div>
                     </div>
+                    <button id="btn-enviar-proposta" class="btn btn-whatsapp btn-print" type="button">📲 Enviar ao Cliente</button>
                     <button id="btn-imprimir-proposta" class="btn btn-success btn-print" type="button">🖨️ Imprimir Proposta</button>
                     <button id="btn-imprimir-instrucoes-ao-instalador" class="btn btn-info btn-print" type="button">📋 Imprimir Instruções ao Instalador</button>
                 </div>
@@ -2850,6 +2882,28 @@
                     <button id="btn-fechar-gerenciar-composicoes" class="close-button" type="button" aria-label="Fechar janela">&times;</button>
                     <h2>Composições Salvas</h2>
                     <ul id="listaComposicoesModal" style="list-style: none; padding: 0;"></ul>
+                </div>
+            </div>
+
+            <div id="modalEnviarCliente" class="modal" role="dialog" aria-modal="true">
+                <div class="modal-content" style="max-width: 640px;">
+                    <button id="btn-fechar-enviar-cliente" class="close-button" type="button" aria-label="Fechar janela">&times;</button>
+                    <h2>Enviar ao Cliente</h2>
+                    <p id="destinatarioEnvio"></p>
+                    <section class="passo-envio">
+                        <h3>1. Mensagem</h3>
+                        <label for="mensagemCliente">Confira e ajuste, se quiser:</label>
+                        <textarea id="mensagemCliente" rows="12"></textarea>
+                        <a id="btn-abrir-whatsapp-cliente" class="btn btn-whatsapp" target="_blank" rel="noopener noreferrer" aria-disabled="true">Abrir WhatsApp com a mensagem</a>
+                        <small class="campo-ajuda">Nada é enviado sozinho: a mensagem só vai quando você apertar enviar no WhatsApp.</small>
+                    </section>
+                    <section class="passo-envio">
+                        <h3>2. PDF da proposta</h3>
+                        <p id="statusPdfCliente" role="status" aria-live="polite"></p>
+                        <button id="btn-compartilhar-pdf" class="btn btn-primary" type="button" hidden>Compartilhar PDF</button>
+                        <button id="btn-baixar-pdf" class="btn btn-secondary" type="button" disabled>Baixar PDF</button>
+                        <button id="btn-tentar-pdf" class="btn btn-secondary" type="button" hidden>Tentar de novo</button>
+                    </section>
                 </div>
             </div>
 
