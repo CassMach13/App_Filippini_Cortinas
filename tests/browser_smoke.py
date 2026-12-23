@@ -244,8 +244,8 @@ def main():
         page.locator("#maisDadosOrcamento > summary").click()
         assert page.locator("#nomeComissionado").is_visible()
 
-        assert page.locator('.modal[role="dialog"][aria-modal="true"][aria-labelledby]').count() == 14
-        assert page.locator('button.close-button[aria-label]').count() == 14
+        assert page.locator('.modal[role="dialog"][aria-modal="true"][aria-labelledby]').count() == 17
+        assert page.locator('button.close-button[aria-label]').count() == 17
         unlabeled_controls = page.evaluate("""() => [...document.querySelectorAll('input:not([type="hidden"]), select, textarea')]
             .filter(element => {
                 const labels = element.labels ? [...element.labels] : [];

@@ -425,6 +425,11 @@ service cloud.firestore {
       allow read, write: if isSignedIn();
     }
 
+    // Bases de itens reutilizáveis: catálogo, sem quantidade, preço ou dado de cliente.
+    match /composicoes/{documentId} {
+      allow read, write: if isSignedIn();
+    }
+
     match /orcamentos/{documentId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && criacaoValida(documentId);

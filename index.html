@@ -330,6 +330,118 @@
             display: none;
         }
 
+        .aviso-composicao {
+            margin: 12px 0 0;
+            font-weight: 600;
+            color: #A65555;
+        }
+
+        .aviso-composicao:empty {
+            display: none;
+        }
+
+        .linhas-composicao,
+        .itens-composicao {
+            margin: 16px 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        .itens-composicao {
+            max-height: 40vh;
+            overflow-y: auto;
+        }
+
+        .itens-composicao li {
+            padding: 6px 0;
+            border-bottom: 1px solid #E5E5E5;
+        }
+
+        .linha-composicao {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto 110px auto;
+            gap: 12px;
+            align-items: center;
+            padding: 8px;
+            border-bottom: 1px solid #E5E5E5;
+        }
+
+        .linha-composicao.com-pendencia {
+            background-color: #F8D7DA;
+        }
+
+        .dados-composicao {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+
+        .campos-composicao,
+        .acoes-composicao {
+            display: flex;
+            gap: 8px;
+        }
+
+        .campo-composicao {
+            width: 96px;
+            margin: 0;
+            font-size: 0.85em;
+        }
+
+        .campo-composicao input {
+            padding: 8px 10px;
+            font-size: 1rem;
+        }
+
+        .total-linha-composicao {
+            text-align: right;
+            font-weight: 600;
+        }
+
+        .total-composicao {
+            margin: 0 0 12px;
+            text-align: right;
+            font-weight: 700;
+        }
+
+        .composicao-salva {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 6px 12px;
+            align-items: center;
+            padding: 12px 0;
+            border-bottom: 1px solid #E5E5E5;
+        }
+
+        .composicao-salva small {
+            grid-column: 1 / -1;
+        }
+
+        @media (max-width: 720px) {
+            .linha-composicao {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+
+            .linha-composicao .dados-composicao {
+                flex: 1 0 100%;
+            }
+
+            .linha-composicao .total-linha-composicao {
+                flex: 1;
+            }
+
+            .linha-composicao .acoes-composicao {
+                gap: 0;
+            }
+
+            .composicao-salva {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
         .grupo-comissionado {
             margin: 0 0 15px;
             padding: 12px 16px 0;
@@ -2320,6 +2432,10 @@
                         <label for="ambienteProdutoAcabado">Ambiente:</label>
                         <input type="text" id="ambienteProdutoAcabado" placeholder="Ex: Sala de Estar">
                     </div>
+                    <div id="grupoComposicao" class="form-group" style="display: none;">
+                        <label for="composicaoProdutoAcabado">Usar composição salva:</label>
+                        <select id="composicaoProdutoAcabado"></select>
+                    </div>
                 </div>
                 <details class="mais-dados">
                     <summary>Observações do produto (opcional)</summary>
@@ -2526,6 +2642,12 @@
             </div>
             
             <div class="card-container">
+                <div class="section-title">Composições Salvas</div>
+                <p>Renomeie ou exclua as composições usadas para lançar cortinas na aba "Lançamento".</p>
+                <button id="btn-abrir-gerenciador-de-composicoes" class="btn btn-primary" type="button">Abrir Composições Salvas</button>
+            </div>
+
+            <div class="card-container">
                 <div class="section-title">Backup e Restauração</div>
                 <p>Faça backup de todos os dados do sistema ou restaure a partir de um arquivo de backup local.</p>
                 <p><small>A restauração é feita por mesclagem: atualiza os registros do arquivo sem apagar dados que já existem.</small></p>
@@ -2687,6 +2809,47 @@
                         <button id="btn-adicionar-item" class="btn btn-secondary" type="button">Adicionar e fechar</button>
                         <button id="btn-adicionar-item-continuar" class="btn btn-primary" type="button">Adicionar e lançar outro</button>
                     </div>
+                </div>
+            </div>
+
+            <div id="modalComposicao" class="modal" role="dialog" aria-modal="true">
+                <div class="modal-content" style="max-width: 1000px;">
+                    <button id="btn-fechar-composicao" class="close-button" type="button" aria-label="Fechar janela">&times;</button>
+                    <h2 id="tituloComposicao">Lançar Composição</h2>
+                    <p>Digite as quantidades. Enter vai para o próximo campo vazio.</p>
+                    <ol id="linhasComposicao" class="linhas-composicao"></ol>
+                    <p id="totalComposicao" class="total-composicao"></p>
+                    <p id="avisoComposicao" class="aviso-composicao" role="alert"></p>
+                    <div style="text-align: right; margin-top: 20px;">
+                        <button id="btn-cancelar-composicao" class="btn btn-secondary" type="button">Cancelar</button>
+                        <button id="btn-lancar-composicao" class="btn btn-primary" type="button">Lançar Cortina</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="modalSalvarComposicao" class="modal" role="dialog" aria-modal="true">
+                <div class="modal-content" style="max-width: 640px;">
+                    <button id="btn-fechar-salvar-composicao" class="close-button" type="button" aria-label="Fechar janela">&times;</button>
+                    <h2>Salvar como Composição</h2>
+                    <p>Guarda só os itens. Quantidades, medidas e preços são definidos em cada orçamento.</p>
+                    <div class="form-group-full" style="margin-top: 16px;">
+                        <label for="nomeComposicao">Nome da Composição:</label>
+                        <input type="text" id="nomeComposicao" maxlength="80" placeholder="Ex: Wave com forro" autocomplete="off">
+                    </div>
+                    <p id="avisoSalvarComposicao" class="aviso-composicao" role="status" aria-live="polite"></p>
+                    <ol id="itensSalvarComposicao" class="itens-composicao"></ol>
+                    <div style="text-align: right; margin-top: 20px;">
+                        <button id="btn-cancelar-salvar-composicao" class="btn btn-secondary" type="button">Cancelar</button>
+                        <button id="btn-salvar-composicao" class="btn btn-primary" type="button">Salvar Composição</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="modalGerenciarComposicoes" class="modal" role="dialog" aria-modal="true">
+                <div class="modal-content">
+                    <button id="btn-fechar-gerenciar-composicoes" class="close-button" type="button" aria-label="Fechar janela">&times;</button>
+                    <h2>Composições Salvas</h2>
+                    <ul id="listaComposicoesModal" style="list-style: none; padding: 0;"></ul>
                 </div>
             </div>
 

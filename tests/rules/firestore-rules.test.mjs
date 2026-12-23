@@ -193,6 +193,15 @@ test('orçamento normal continua livre para usuário autenticado e fechado para 
     assert.equal((await gravarDocumento(USUARIO, 'x', { a: 1 }, 'colecao-desconhecida')).permitido, false);
 });
 
+test('composições salvas são livres para usuário autenticado e fechadas para anônimos', async () => {
+    await limpar();
+    const composicao = { nome: 'Wave com forro', itens: [{ codigo: 'VOIL-01', descricao: 'Voil' }], atualizadoEm: '2026-12-22T23:00:00.000Z' };
+    assert.equal((await gravarDocumento(null, 'base-1', composicao, 'composicoes')).permitido, false);
+    assert.equal((await gravarDocumento(USUARIO, 'base-1', composicao, 'composicoes')).permitido, true);
+    assert.equal((await gravarDocumento(USUARIO, 'base-1', { ...composicao, nome: 'Wave' }, 'composicoes')).permitido, true);
+    assert.equal((await gravarDocumento(USUARIO, 'base-1', composicao, 'composicoesAntigas')).permitido, false, 'coleção não prevista continua fechada');
+});
+
 test('confirmação v2 válida é aceita somente como transição íntegra', async () => {
     await limpar();
     const orcamento = criarOrcamento();

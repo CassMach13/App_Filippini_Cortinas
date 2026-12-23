@@ -26,6 +26,8 @@ import { avaliarRestauracaoOrcamento, valoresIguais } from '../order-domain.js';
 import { prepararPagamentosParaBackup } from '../payments-domain.js';
 
 const COLECOES_CATALOGO = ['precos', 'fornecedores', 'categorias', 'unidadesDeMedida'];
+// Entraram no backup depois da versão 2: um arquivo anterior a elas não traz a chave e continua válido.
+const COLECOES_OPCIONAIS = ['composicoes'];
 
 export class ErroRestauracao extends Error {
     constructor(mensagem) {
@@ -71,6 +73,11 @@ export function montarDocumentosDoBackup(backup, { hoje = obterDataCivilAtual() 
     for (const colecao of COLECOES_CATALOGO) {
         if (!Array.isArray(backup[colecao])) throw new ErroRestauracao(`${colecao} precisa ser um array.`);
     }
+    for (const colecao of COLECOES_OPCIONAIS) {
+        if (backup[colecao] !== undefined && !Array.isArray(backup[colecao])) {
+            throw new ErroRestauracao(`${colecao} precisa ser um array.`);
+        }
+    }
     if (!ehObjeto(backup.orcamentosSalvos)) throw new ErroRestauracao('orcamentosSalvos precisa ser um objeto.');
     if (!Array.isArray(backup.pagamentos)) throw new ErroRestauracao('pagamentos precisa ser um array.');
 
@@ -84,8 +91,8 @@ export function montarDocumentosDoBackup(backup, { hoje = obterDataCivilAtual() 
 
     // Catálogos: o app guarda { id: doc.id, ...dados }; o id vira o ID do documento, como na importação
     // do navegador.
-    for (const colecao of COLECOES_CATALOGO) {
-        backup[colecao].forEach((registro, indice) => {
+    for (const colecao of [...COLECOES_CATALOGO, ...COLECOES_OPCIONAIS]) {
+        (backup[colecao] ?? []).forEach((registro, indice) => {
             if (!ehObjeto(registro)) throw new ErroRestauracao(`${colecao}[${indice}] precisa ser um objeto.`);
             exigirId(registro.id, `${colecao}[${indice}]`);
             const { id, ...dados } = registro;

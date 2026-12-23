@@ -56,38 +56,44 @@ def lancar(page, termo, quantidade):
     page.wait_for_function("document.getElementById('codigoOrcamento').value === ''")
 
 
+def abrir_sistema(playwright, erros):
+    """Abre o sistema com o Firebase simulado, entra e carrega o catálogo fictício."""
+    browser = playwright.chromium.launch(
+        headless=True,
+        executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        args=["--no-sandbox"],
+    )
+    page = browser.new_page(viewport={"width": 1366, "height": 768})
+    page.route(
+        "https://www.gstatic.com/firebasejs/11.6.1/firebase-*.js",
+        lambda route, request: route.fulfill(
+            path=str(FIREBASE_MOCKS / request.url.rsplit("/", 1)[-1]),
+            content_type="text/javascript; charset=utf-8",
+            headers={"Access-Control-Allow-Origin": "*"},
+        ),
+    )
+    page.route("https://cdnjs.cloudflare.com/**", lambda route: route.fulfill(body="", content_type="text/javascript"))
+    page.route("https://fonts.googleapis.com/**", lambda route: route.fulfill(body="", content_type="text/css"))
+    page.on("pageerror", lambda erro: erros.append(str(erro)))
+    page.goto(URL, wait_until="domcontentloaded")
+
+    page.locator("#login-email").fill("teste@example.com")
+    page.locator("#login-password").fill("senha-valida")
+    page.locator("#login-password").press("Enter")
+    page.locator("#app-container").wait_for(state="visible")
+    for codigo, descricao, categoria, unidade, custo, markup, cor, altura in CATALOGO:
+        page.evaluate(f"(p) => {MOCK}.escreverDiretamente('precos', p.codigo, p)", {
+            "codigo": codigo, "descricao": descricao, "fornecedor": "Fornecedor Teste", "categoria": categoria,
+            "unidadeMedida": unidade, "precoCompra": custo, "markup": markup, "cor": cor, "status": "Ativo",
+            **({"alturaPadrao": altura} if altura else {}),
+        })
+    return browser, page
+
+
 def main():
     erros = []
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            headless=True,
-            executable_path=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-            args=["--no-sandbox"],
-        )
-        page = browser.new_page(viewport={"width": 1366, "height": 768})
-        page.route(
-            "https://www.gstatic.com/firebasejs/11.6.1/firebase-*.js",
-            lambda route, request: route.fulfill(
-                path=str(FIREBASE_MOCKS / request.url.rsplit("/", 1)[-1]),
-                content_type="text/javascript; charset=utf-8",
-                headers={"Access-Control-Allow-Origin": "*"},
-            ),
-        )
-        page.route("https://cdnjs.cloudflare.com/**", lambda route: route.fulfill(body="", content_type="text/javascript"))
-        page.route("https://fonts.googleapis.com/**", lambda route: route.fulfill(body="", content_type="text/css"))
-        page.on("pageerror", lambda erro: erros.append(str(erro)))
-        page.goto(URL, wait_until="domcontentloaded")
-
-        page.locator("#login-email").fill("teste@example.com")
-        page.locator("#login-password").fill("senha-valida")
-        page.locator("#login-password").press("Enter")
-        page.locator("#app-container").wait_for(state="visible")
-        for codigo, descricao, categoria, unidade, custo, markup, cor, altura in CATALOGO:
-            page.evaluate(f"(p) => {MOCK}.escreverDiretamente('precos', p.codigo, p)", {
-                "codigo": codigo, "descricao": descricao, "fornecedor": "Fornecedor Teste", "categoria": categoria,
-                "unidadeMedida": unidade, "precoCompra": custo, "markup": markup, "cor": cor, "status": "Ativo",
-                **({"alturaPadrao": altura} if altura else {}),
-            })
+        browser, page = abrir_sistema(playwright, erros)
 
         # 1. Tela inicial: lançamento aberto e dados secundários recolhidos, com resumo do que existe.
         assert page.locator("#tab2").is_visible()
