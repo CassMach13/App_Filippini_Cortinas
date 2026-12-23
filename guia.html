@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#2C2C2C">
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" href="data:,">
+    <title>Guia rápido - Filippini Cortinas</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Lora:wght@600;700&family=Inter:wght@400;600;700&display=swap');
+
+        :root {
+            --escuro: #2C2C2C;
+            --texto: #3A3A3A;
+            --creme: #FFFEF7;
+            --ouro: #D4AF37;
+            --ouro-texto: #7A5F12;
+            --linha: #E6DFC8;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        html { scroll-behavior: smooth; }
+
+        body {
+            font-family: 'Inter', 'Segoe UI', sans-serif;
+            font-size: 17px;
+            line-height: 1.55;
+            color: var(--texto);
+            background: var(--creme);
+        }
+
+        .faixa { max-width: 760px; margin: 0 auto; padding: 0 20px; }
+
+        header {
+            background: var(--escuro);
+            color: var(--creme);
+            border-bottom: 5px solid var(--ouro);
+            padding: 36px 0 32px;
+        }
+
+        h1, h2 { font-family: 'Lora', Georgia, serif; line-height: 1.2; text-wrap: balance; }
+        h1 { font-size: 2.1rem; color: var(--ouro); }
+        header p { margin: 10px 0 22px; max-width: 34em; }
+
+        .abrir {
+            display: inline-block;
+            padding: 13px 24px;
+            border-radius: 8px;
+            background: var(--ouro);
+            color: var(--escuro);
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .abrir:hover { background: #E8C977; }
+        a:focus-visible { outline: 3px solid #E8C977; outline-offset: 3px; }
+
+        nav { border-bottom: 1px solid var(--linha); }
+        nav ul { display: flex; flex-wrap: wrap; gap: 4px 22px; list-style: none; padding: 8px 0; }
+        nav a { display: inline-block; padding: 8px 0; color: var(--ouro-texto); font-weight: 600; }
+
+        section { padding: 40px 0 0; scroll-margin-top: 8px; }
+        section:last-of-type { padding-bottom: 56px; }
+        h2 { font-size: 1.55rem; color: var(--escuro); margin-bottom: 4px; }
+        h2 + p { margin-bottom: 20px; }
+        h2 + dl { margin-top: 16px; }
+
+        ol.passos { list-style: none; counter-reset: passo; }
+        ol.passos > li {
+            counter-increment: passo;
+            position: relative;
+            padding: 0 0 22px 54px;
+        }
+        ol.passos > li::before {
+            content: counter(passo);
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: var(--ouro);
+            color: var(--escuro);
+            font-weight: 700;
+            line-height: 36px;
+            text-align: center;
+        }
+        ol.passos > li::after {
+            content: '';
+            position: absolute;
+            left: 17px;
+            top: 42px;
+            bottom: 6px;
+            width: 2px;
+            background: var(--linha);
+        }
+        ol.passos > li:last-child::after { display: none; }
+        ol.passos strong { display: block; color: var(--escuro); font-size: 1.08rem; padding-top: 4px; }
+
+        /* Cópias pequenas dos botões e abas do sistema, para reconhecer na tela. */
+        .botao, .aba {
+            display: inline-block;
+            padding: 1px 10px;
+            border-radius: 6px;
+            font-size: .88em;
+            font-weight: 700;
+            line-height: 1.65;
+        }
+        .botao { background: #E3C35F; color: var(--escuro); }
+        .botao.verde { background: #2E7D32; color: var(--creme); }
+        .botao.azul { background: #5B6F84; color: var(--creme); }
+        .botao.cinza { background: #5F7263; color: var(--creme); }
+        .aba { background: var(--escuro); color: var(--creme); }
+
+        .nota {
+            margin-top: 10px;
+            padding: 12px 16px;
+            border-radius: 8px;
+            background: #F7F0D9;
+            font-size: .95rem;
+        }
+        .conta { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--escuro); }
+
+        dl.lista > div { padding: 16px 0; border-top: 1px solid var(--linha); }
+        dl.lista > div:last-child { border-bottom: 1px solid var(--linha); }
+        dl.lista dt { margin-bottom: 6px; font-weight: 700; color: var(--escuro); }
+        dl.lista .aba { font-size: .95em; padding: 4px 12px; }
+
+        @media (min-width: 640px) {
+            dl.abas > div { display: grid; grid-template-columns: 275px 1fr; gap: 20px; align-items: start; }
+            dl.abas dt { margin: 0; }
+        }
+
+        @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+        @media print {
+            body { font-size: 11pt; }
+            nav, .abrir { display: none; }
+            header { padding: 16px 0; }
+            section { padding-top: 20px; }
+            header, .botao, .aba, .nota, ol.passos > li::before { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+            ol.passos > li, dl.lista > div { break-inside: avoid; }
+            h2 { break-after: avoid; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="faixa">
+            <h1>Guia rápido</h1>
+            <p>Você cadastra seus produtos uma vez. Depois, monta o orçamento, manda pelo WhatsApp e transforma em pedido quando o cliente fechar.</p>
+            <a class="abrir" href="./">Abrir o sistema</a>
+        </div>
+    </header>
+
+    <nav aria-label="Partes do guia">
+        <ul class="faixa">
+            <li><a href="#comecar">Começar</a></li>
+            <li><a href="#orcamento">Fazer um orçamento</a></li>
+            <li><a href="#venda">Cliente fechou</a></li>
+            <li><a href="#abas">As abas</a></li>
+            <li><a href="#saber">Vale saber</a></li>
+        </ul>
+    </nav>
+
+    <main class="faixa">
+        <section id="comecar">
+            <h2>Começar</h2>
+            <p>Só na primeira vez.</p>
+            <ol class="passos">
+                <li>
+                    <strong>Entre no sistema</strong>
+                    Use o e-mail e a senha que você recebeu.
+                </li>
+                <li>
+                    <strong>Confira fornecedores e categorias</strong>
+                    Na aba <span class="aba">⚙️ Configurações</span>. Alguns já estão lá. Acrescente os que faltarem.
+                </li>
+                <li>
+                    <strong>Cadastre seus produtos</strong>
+                    Na aba <span class="aba">📋 Lista de Preços</span>, preencha os campos e aperte <span class="botao">Salvar Produto</span>. Comece pelos que você mais usa.
+                    <div class="nota">
+                        O preço de venda sai sozinho:<br>
+                        <span class="conta">compra R$ 20,00 × markup 3 = venda R$ 60,00</span>
+                    </div>
+                    <div class="nota">
+                        Escolha sempre a <b>Unidade de Medida</b>, que pode vir em branco. Para tecido por metro, use Metro Linear e, em <b>Altura Padrão</b>, coloque a largura do rolo.
+                    </div>
+                </li>
+            </ol>
+        </section>
+
+        <section id="orcamento">
+            <h2>Fazer um orçamento</h2>
+            <p>Na aba <span class="aba">💰 Lançamento de Orçamento</span>, que já abre quando você entra.</p>
+            <ol class="passos">
+                <li>
+                    <strong>Abra um novo</strong>
+                    Aperte <span class="botao">➕ Novo Orçamento</span> e digite o nome e o celular do cliente, com DDD. No primeiro acesso já existe um vazio, o ORC-01: pode usar esse.
+                </li>
+                <li>
+                    <strong>Crie a cortina</strong>
+                    Dê um nome e o ambiente, como “Cortina Wave” e “Sala”. Aperte <span class="botao">Criar Produto Acabado</span>.
+                </li>
+                <li>
+                    <strong>Lance as peças</strong>
+                    Na janela que abre, busque o produto, digite a quantidade (e as medidas, se ele pedir) e aperte <span class="botao">Adicionar e lançar outro</span>. Quando acabar, feche a janela. Para outro ambiente, repita os passos 2 e 3.
+                </li>
+                <li>
+                    <strong>Coloque a instalação, se tiver</strong>
+                    No fim da página, em Resumo por Ambiente.
+                </li>
+                <li>
+                    <strong>Confira a proposta</strong>
+                    Na aba <span class="aba">📄 Proposta Cliente</span>, escolha o pagamento e o desconto.
+                </li>
+                <li>
+                    <strong>Envie</strong>
+                    Aperte <span class="botao verde">📲 Enviar ao Cliente</span>. O WhatsApp abre com a mensagem pronta, e você aperta enviar. O PDF vai separado: compartilhe ou baixe na mesma janela.
+                </li>
+            </ol>
+        </section>
+
+        <section id="venda">
+            <h2>Cliente fechou</h2>
+            <p>Volte à aba <span class="aba">💰 Lançamento de Orçamento</span> com o orçamento dele aberto.</p>
+            <ol class="passos">
+                <li>
+                    <strong>Transforme em pedido</strong>
+                    Aperte <span class="botao verde">✓ Transformar em Pedido</span>.
+                    <div class="nota">Confira tudo antes: depois disso, peças e valores não mudam mais.</div>
+                </li>
+                <li>
+                    <strong>Avise a equipe</strong>
+                    Agora aparecem <span class="botao verde">🧵 Enviar à Costureira</span> e <span class="botao verde">🔧 Enviar ao Instalador</span>. Eles não veem preços. Os celulares ficam em “Mais dados do orçamento”.
+                </li>
+                <li>
+                    <strong>Peça o material</strong>
+                    <span class="botao azul">⬇️ Exportar Excel Pedido ao Fornecedor</span> gera a planilha da compra.
+                </li>
+                <li>
+                    <strong>Anote o que recebeu</strong>
+                    No fim da página, em Financeiro do pedido, aperte <span class="botao verde">Registrar recebimento</span>.
+                </li>
+            </ol>
+            <p class="nota">O cliente desistiu? Use <b>Marcar como perdido</b>. Se ele voltar, dá para reabrir.</p>
+        </section>
+
+        <section id="abas">
+            <h2>As abas</h2>
+            <p>Para que serve cada uma.</p>
+            <dl class="lista abas">
+                <div>
+                    <dt><span class="aba">📋 Lista de Preços</span></dt>
+                    <dd>Seus produtos, com custo e preço de venda.</dd>
+                </div>
+                <div>
+                    <dt><span class="aba">💰 Lançamento de Orçamento</span></dt>
+                    <dd>Onde você monta o orçamento e transforma em pedido.</dd>
+                </div>
+                <div>
+                    <dt><span class="aba">📄 Proposta Cliente</span></dt>
+                    <dd>O que o cliente vai ver. Aqui você define pagamento e desconto, envia ou imprime.</dd>
+                </div>
+                <div>
+                    <dt><span class="aba">📅 Follow-ups</span></dt>
+                    <dd>Os clientes para procurar de novo, por data. Você marca a data em “Mais dados do orçamento”.</dd>
+                </div>
+                <div>
+                    <dt><span class="aba">💰 Financeiro</span></dt>
+                    <dd>Quanto você vendeu no período e quem ainda tem valor a pagar.</dd>
+                </div>
+                <div>
+                    <dt><span class="aba">⚙️ Configurações</span></dt>
+                    <dd>Fornecedores, categorias, unidades de medida, composições salvas e cópia de segurança.</dd>
+                </div>
+            </dl>
+        </section>
+
+        <section id="saber">
+            <h2>Vale saber</h2>
+            <dl class="lista">
+                <div>
+                    <dt>O orçamento se salva sozinho</dt>
+                    <dd>Ao sair de cada campo. No alto da tela aparece “Alterações salvas”.</dd>
+                </div>
+                <div>
+                    <dt>O preço orçado não muda</dt>
+                    <dd>Mudar o preço na lista não mexe em orçamento já feito. Para usar os preços novos, abra o orçamento e aperte <span class="botao cinza">Atualizar Preços</span>.</dd>
+                </div>
+                <div>
+                    <dt>Faz sempre a mesma cortina?</dt>
+                    <dd>Depois de lançar as peças, aperte <span class="botao cinza">Salvar como composição</span>. Na próxima, escolha em “Usar composição salva” e digite só as quantidades.</dd>
+                </div>
+                <div>
+                    <dt>No celular</dt>
+                    <dd>Arraste as abas para o lado para ver todas.</dd>
+                </div>
+            </dl>
+        </section>
+    </main>
+</body>
+</html>
