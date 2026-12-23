@@ -7,6 +7,7 @@ const outputDirectory = join(projectRoot, 'public');
 const filesToPublish = [
     'index.html',
     '404.html',
+    'guia.html',
     'apps.js',
     'order-domain.js',
     'order-transactions.js',
